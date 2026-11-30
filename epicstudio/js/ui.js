@@ -226,14 +226,15 @@
   function modal(o) {
     const prev = document.activeElement;
     const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); if (prev && prev.focus) prev.focus({ preventScroll: true }); if (o.onClose) o.onClose(); };
-    const onKey = (e) => { const all = document.querySelectorAll('.modal'); if (all[all.length - 1] !== wrap) return; if (e.key === 'Escape' && o.dismiss !== false) close(); };
-    const x = h('button', { class: 'btn iconbtn ghost', 'aria-label': 'Cerrar', onclick: close }, icon('x'));
+    const intentar = () => { if (!o.puedeCerrar || o.puedeCerrar()) close(); }; // X, Escape o tocar fuera; m.close() cierra siempre
+    const onKey = (e) => { const all = document.querySelectorAll('.modal'); if (all[all.length - 1] !== wrap) return; if (e.key === 'Escape' && o.dismiss !== false) intentar(); };
+    const x = h('button', { class: 'btn iconbtn ghost', 'aria-label': 'Cerrar', onclick: intentar }, icon('x'));
     const dlg = h('div', { class: 'dialog' + (o.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title },
       h('div', { class: 'dhead' }, o.icon ? h('div', { class: 'stepnum', style: { width: '40px', height: '40px' } }, icon(o.icon)) : null,
         h('div', { class: 'grow' }, h('h2', null, o.title), o.sub ? h('div', { class: 'dim', style: { fontSize: '12.5px', marginTop: '4px' } }, o.sub) : null),
         o.dismiss === false ? null : x),
       o.body);
-    const wrap = h('div', { class: 'modal', onclick: (e) => { if (e.target === wrap && o.dismiss !== false) close(); } }, dlg);
+    const wrap = h('div', { class: 'modal', onclick: (e) => { if (e.target === wrap && o.dismiss !== false) intentar(); } }, dlg);
     document.body.appendChild(wrap);
     document.addEventListener('keydown', onKey);
     dlg.setAttribute('tabindex', '-1'); setTimeout(() => dlg.focus({ preventScroll: true }), 0);

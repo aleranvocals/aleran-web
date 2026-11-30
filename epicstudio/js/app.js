@@ -283,6 +283,20 @@
   // ───────────────────────── modo sencillo ─────────────────────────
   const simple = h('div', { class: 'simple' });
   const vozOk = h('div', { class: 'okline' }), baseOk = h('div', { class: 'okline' });
+  // «Quitar la voz» (quitavoz.js): un botón en el sencillo y, en el avanzado, otro debajo de la onda
+  const botonesQuita = [];
+  function botonQuitaVoz(cls) {
+    if (!window.QuitaVoz || !QuitaVoz.visible) return null;
+    const b = h('button', { class: cls, ayuda: 'Quita la voz de la canción cargada y deja la música como base. Se hace en tu dispositivo: la canción no se sube a ningún sitio.', onclick: () => abrirQuitaVoz() });
+    botonesQuita.push(b); return b;
+  }
+  const quitaAvanzado = botonQuitaVoz('btn sm');
+  if (quitaAvanzado) visorBox.querySelector('.visorbar').append(h('div', { class: 'grow' }), quitaAvanzado);
+  function pintarQuitaVoz() {
+    const par = S.baseQuitada, txt = par && par.pista === motor.base ? 'Volver a la canción original' : par && par.original === motor.base ? 'Poner la pista sin voz' : 'Quitar la voz de la canción';
+    if (quitaAvanzado) quitaAvanzado.classList.toggle('hidden', S.modo === 'sencillo');
+    botonesQuita.forEach((b) => { b.disabled = !motor.base; b.replaceChildren(icon(txt[0] === 'Q' ? 'wand' : 'music'), txt); });
+  }
   const listaTomasS = h('div', { class: 'list' });
   const selBases = Select({ label: 'Bases de Áleran', options: [], onChange: (v) => { if (v !== '') cargarBaseAleran(+v); } });
   const presetSel = Select({ label: 'Estilo', options: [], ayuda: 'El estilo de mezcla. Los ha preparado Áleran; «Mis presets» son los que guardas tú.', onChange: (id) => elegirPreset(id) });
@@ -311,7 +325,7 @@
     const c1 = h('div', { class: 'panel stack' },
       h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st1' }, '1'), h('div', null, h('h2', null, 'Graba tu voz'), h('div', { class: 'sub' }, 'Carga la base y graba encima. O arrastra tus archivos.'))),
       h('button', { class: 'btn lg block', ayuda: 'Carga la base instrumental sobre la que vas a cantar.', onclick: () => elegirArchivo('base') }, icon('music'), 'Cargar la base'),
-      baseOk,
+      baseOk, botonQuitaVoz('btn block'),
       (window.VOX_BASES_ALERAN || []).length ? h('div', { class: 'field' }, h('label', null, 'O elige una base de Áleran'), selBases.el) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary lg grow', ayuda: 'Grabar tu voz mientras suena la base. Usa auriculares.', onclick: () => abrirGrabacion() }, icon('rec'), 'Grabar'),
@@ -971,11 +985,97 @@
     S.tocado = true;
     if (motor.base && motor.playing) motor.stop();
     S.bpmManual = !!bpm; if (bpm) { S.params.bpm = bpm; bpmIn.value = bpm; push(); }
+    S.baseQuitada = null; if (quitaAbierta && buf !== quitaAbierta.orig) quitaAbierta.cambio(); // otra canción: adiós a la pareja y a la ventana abierta
     motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
     motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
     toast('Base cargada: <b>' + escapar(nombre) + '</b> (' + tiempo(buf.duration).replace(/,\d$/, '') + ')', 'ok');
     if (!S.bpmManual) { setTimeout(() => { const b = Analisis.tempo(buf); if (b) { S.params.bpm = b; bpmIn.value = b; push(); } }, 30); }
     actualizarCabecera(); calcPicos(); guardarSesion();
+  }
+  /** la misma canción en otra versión (con voz o sin voz): se conservan el tempo, si es manual o no, y el bucle */
+  function cambiarVersionBase(buf, nombre) {
+    S.tocado = true;
+    if (motor.playing) motor.stop();
+    motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
+    actualizarCabecera(); calcPicos(); guardarSesion();
+  }
+  // ───────────────────────── quitar la voz ─────────────────────────
+  // mientras la ventana está abierta: { orig, cambio() }. ponerBase avisa si llega otra canción. `trabajando` avisa al cerrar la página
+  let quitaAbierta = null, quitaTrabajando = false, quitaComprobando = false;
+  async function abrirQuitaVoz() {
+    if (grabando() || quitaComprobando || document.querySelector('.modal')) return;
+    const orig = motor.base; if (!orig) { toast('Primero carga una canción en «Cargar base».', 'warn'); return; }
+    const par = S.baseQuitada; // ya separada: se cambia entre las dos sin repetir el cálculo
+    if (par && orig === par.pista) { cambiarVersionBase(par.original, par.nombre); return; }
+    if (par && orig === par.original) { cambiarVersionBase(par.pista, par.nombrePista); return; }
+    const nombre = S.baseNombre || 'Canción', espera = toast2('Comprobando tu equipo…');
+    let eq, ya; quitaComprobando = true;
+    try { [eq, ya] = await Promise.all([QuitaVoz.equipo(orig.duration), QuitaVoz.guardado()]); } finally { quitaComprobando = false; espera(); }
+    if (document.querySelector('.modal') || motor.base !== orig || recState) return;
+    const mal = eq.motivo;
+    const barra = h('div', { class: 'f' }), texto = h('div', { class: 'dim', style: { fontSize: '12.5px', margin: '8px 0' } });
+    const prog = h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Quitar la voz', 'aria-valuemin': '0', 'aria-valuemax': '100' }, barra);
+    // para lectores de pantalla: solo los cambios de paso y cada 10 %
+    const vivo = h('div', { 'aria-live': 'polite', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } });
+    const zona = h('div', { class: 'hidden', style: { marginTop: '12px', position: 'relative' } }, texto, prog, vivo);
+    let dicho = '';
+    const pon = (f, t, paso) => {
+      const p = Math.round(100 * f); barra.style.width = p + '%'; prog.setAttribute('aria-valuenow', p); texto.textContent = t;
+      const clave = (paso || t) + Math.floor(p / 10); if (clave !== dicho) { dicho = clave; vivo.textContent = t; }
+    };
+    const falta = (s) => (s > 90 ? ' · faltan unos ' + Math.round(s / 60) + ' min' : ' · faltan unos ' + Math.max(1, Math.round(s)) + ' s');
+    let tarea = null, m = null;
+    const cancelarBtn = h('button', { class: 'btn', onclick: () => m.close() }, mal ? 'Cerrar' : 'Cancelar');
+    const acabar = () => { tarea = null; quitaTrabajando = false; };
+    const empezar = h('button', { class: 'btn primary', disabled: !!mal, onclick: async () => {
+      if (tarea || grabando()) return;
+      if (motor.base !== orig) { m.close(); return; }
+      zona.classList.remove('hidden'); pon(0, 'Empezando…'); empezar.disabled = true; cancelarBtn.focus();
+      if (motor.playing) motor.stop();
+      // Chrome y Edge lo deciden sin preguntar; así es menos probable que borren el modelo
+      if (navigator.userAgentData && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      let sinEspacio = false, cpu = !eq.gpu, cambio = false; const t0 = performance.now();
+      try {
+        quitaTrabajando = true;
+        tarea = QuitaVoz.separar(orig, (a) => {
+          if (a.tipo === 'descarga') pon(a.hecho / a.total, a.guardado ? 'Preparando el modelo y el motor…' : 'Descargando el modelo y el motor: ' + Math.round(a.hecho / 1e6) + ' de ' + Math.round(a.total / 1e6) + ' MB', 'descarga');
+          else if (a.tipo === 'esperando') pon(0, 'Otra pestaña está descargando el modelo: esperando…');
+          else if (a.tipo === 'sinEspacio') sinEspacio = true;
+          else if (a.tipo === 'cambio') { cpu = cambio = true; pon(0, 'La tarjeta gráfica no ha podido: empiezo de nuevo con el procesador (más lento)…'); }
+          else if (a.tipo === 'modo') pon(0, cpu ? 'Preparando el procesador…' : 'Preparando la tarjeta gráfica…');
+          else if (a.tipo === 'fase') pon(a.fase === 'audio' ? 0 : 1, a.fase === 'audio' ? 'Preparando la canción…' : 'Terminando: preparando la pista…');
+          else if (a.tipo === 'avance') pon(a.n / a.de, 'Quitando la voz' + (cpu ? ' con el procesador' : '') + ': ' + Math.round(100 * a.n / a.de) + ' %' + (a.n > 1 && a.n < a.de ? falta(a.ms / a.n * (a.de - a.n) / 1000) : ''), 'avance');
+        }, eq.gpu);
+        const esta = tarea, r = await esta.promesa;
+        if (recState) pon(1, 'Listo: se pondrá cuando termines de grabar.');
+        while (recState && tarea === esta) await new Promise((ok) => setTimeout(ok, 400));
+        if (tarea !== esta || motor.base !== orig) return; // cancelado o cambió la canción mientras esperaba
+        const b = motor.ctx.createBuffer(2, orig.length, orig.sampleRate); r.pista.forEach((c, i) => { b.copyToChannel(c, i); r.pista[i] = null; });
+        const nombrePista = nombre.replace(/\.(wav|wave|mp3|m4a|aac|flac|ogg|opus|webm|aiff?)$/i, '').replace(/( \(sin voz\))+$/, '') + ' (sin voz)';
+        acabar(); quitaAbierta = null;
+        S.baseQuitada = { pista: b, original: orig, nombre, nombrePista };
+        cambiarVersionBase(b, nombrePista); m.close();
+        toast('Voz quitada en ' + Math.max(1, Math.round((performance.now() - t0) / 1000)) + ' s' + (cambio ? ' (con el procesador)' : '') + '. Puedes cambiar entre la canción y la pista hasta que cierres o recargues la página. En la sesión se guarda la que esté puesta.' + (S.auto ? ' Repite la mezcla automática para ajustarla a la nueva base.' : ''), 'ok', 9000);
+        if (sinEspacio) toast('El navegador no ha podido guardar el modelo: la próxima vez habrá que descargarlo otra vez.', 'warn');
+      } catch (e) {
+        acabar(); if (e.cancelado) return;
+        console.error('Quitar la voz', e);
+        const consejo = e.clase === 'red' ? 'Comprueba tu conexión y vuelve a intentarlo.' : e.clase === 'memoria' || e instanceof RangeError ? 'A este dispositivo le falta memoria. Cierra otras pestañas y programas, o prueba con una canción más corta o con un ordenador.' : 'Vuelve a intentarlo. Si se repite, prueba con Chrome o Edge en otro ordenador.';
+        pon(0, (e.clase === 'red' ? 'No se ha podido descargar lo necesario. ' + e.message + ' ' : 'No se ha podido quitar la voz. ') + consejo);
+        empezar.disabled = false; empezar.focus();
+      }
+    } }, icon('wand'), 'Quitar la voz');
+    m = modal({ title: 'Quitar la voz de la canción', sub: nombre + ' · ' + tiempo(orig.duration).replace(/,\d$/, ''), icon: 'wand',
+      puedeCerrar: () => { if (!tarea) return true; toast('Sigo quitando la voz. Para pararlo, pulsa «Cancelar».', 'info', 3000); return false; },
+      onClose: () => { quitaAbierta = null; const t = tarea; acabar(); if (t) t.cancelar(); },
+      body: h('div', null,
+        mal ? h('div', { class: 'callout' }, mal) : h('div', { class: 'callout info' }, 'La canción ', h('b', null, 'no sale de tu dispositivo'), '. ' + (ya ? 'El modelo y el motor ya están guardados en este navegador.' : 'La primera vez se descargan hasta ' + QuitaVoz.MB + ' MB y se guardan en el navegador, si hay espacio. El modelo viene de Hugging Face y el motor, de esta web. Mejor con wifi.')),
+        mal ? null : h('div', { class: 'tip', style: { marginTop: '10px' } },
+          (eq.gpu ? '' : 'Este navegador no puede usar la tarjeta gráfica: lo hará el procesador. En un ordenador rápido tarda unos ' + eq.minCpu + ' min, y en otros puede tardar mucho más. Deja la página abierta. ')
+          + (eq.movil ? 'En el móvil puede no funcionar por falta de memoria: guarda antes tus ajustes o usa un ordenador. ' : '')
+          + 'También quita los coros y puede dejar algún resto de voz. Usa canciones tuyas o con permiso, sobre todo si vas a publicar el resultado. Separado con Demucs (htdemucs_6s), de Alexandre Défossez, Simon Rouard y el equipo de Meta AI.'),
+        zona, h('div', { class: 'foot' }, cancelarBtn, mal ? null : empezar)) });
+    quitaAbierta = { orig, cambio: () => { m.close(); toast('Has cambiado de canción: he cerrado «Quitar la voz».', 'warn'); } };
   }
   async function cargarBaseAleran(i) {
     if (grabando()) return;
@@ -1111,6 +1211,7 @@
   async function abrirGrabacion() {
     if (recState) { pararGrabacion(); return; }
     try { await motor.resume(); } catch (e) { errorAudio(e); return; }
+    if (quitaAbierta || document.querySelector('.modal')) return; // se abrió otra ventana mientras arrancaba el audio
     let stream = null, stopMon = null, clipT = 0;
     const lvl = h('div', { class: 'f' }), clip = h('div', { class: 'clip' }), lvlTxt = h('span', { class: 'mono dim' }, '—');
     const dev = Select({ label: 'Micrófono', options: [{ v: '', label: 'Micrófono predeterminado' }], ayuda: 'Elige tu micrófono o tu interfaz de audio.' });
@@ -1461,6 +1562,7 @@
       paso('m2', 'Calibra la latencia una vez por equipo.', 'Botón <b>Audio</b> → <b>Calibrar latencia</b>, sin auriculares y con los altavoces encendidos. Así tu voz cae exacta sobre la base.', 'debe salir una cifra entre 10 y 300 ms con poca variación.'),
       h('h3', null, '2 · Carga y graba'),
       paso('m3', 'Carga la base.', 'Botón <b>Cargar base</b> o arrastra el archivo a la ventana. El tempo (BPM) se detecta solo.'),
+      ...(window.QuitaVoz && QuitaVoz.visible ? [paso('m3b', 'Quita la voz de la canción (opcional).', 'Si tu canción lleva voz, pulsa <b>Quitar la voz de la canción</b>: te queda la música como base. Se hace en tu dispositivo y la canción no se sube a ningún sitio. La primera vez descarga hasta 84 MB. También quita los coros. Con el mismo botón puedes <b>volver a la canción original</b> o <b>poner la pista sin voz</b> hasta que cierres o recargues la página.')] : []),
       paso('m4', 'Graba.', 'Botón <b>●</b> o <b>Grabar</b>. Elige el micro, mira que la barra no toque el rojo y pulsa <b>Empezar a grabar</b>. Hay cuenta atrás de 1 compás. Para parar: <b>■</b> o barra espaciadora.', 'si la barra se queda en verde muy flojo, sube la ganancia de tu interfaz; si toca el rojo, bájala.'),
       paso('m5', 'Haz varias tomas y quédate con la mejor.', 'Cada grabación es una toma nueva. Elige la buena en la lista (la principal). Las demás puedes marcarlas como <b>Coro</b>: suenan con la principal, cada una con su volumen y su lado. Para grabar solo un trozo, pon el cursor en el visor y elige «Desde el cursor».'),
       h('h3', null, '3 · Mezcla'),
@@ -1510,6 +1612,7 @@
     ['g31', 'Afinador', 'Con una toma cargada, sube «Afinación» (modo sencillo) al 50 % y suelta: en un momento suena afinada. ¿Suena natural, sin voz robótica? ¿El vibrato sigue igual? Prueba 100 % y compara con Bypass. Exporta y comprueba que la exportación suena afinada.'],
     ['g28', 'Coros', 'Graba dos o más tomas. Deja una como principal y pulsa «Coro» en otra. ¿Suenan juntas? Mueve su Volumen y Panorama mientras suena. En «5 · Mezcla → Coros», ¿Más reverb los mete al fondo? ¿Se exportan?'],
     ['g29', 'Pista (base)', 'En «5 · Mezcla → Pista», enciéndela y baja los Medios o los Graves. ¿La base cambia y tu voz se entiende mejor? ¿Se exporta así?'],
+    ...(window.QuitaVoz && QuitaVoz.visible ? [['g32', 'Quitar la voz', 'Carga una canción con voz y pulsa «Quitar la voz de la canción». ¿La música queda limpia? ¿Se oyen restos de voz? ¿Puedes volver a la canción original?']] : []),
     ['g30', 'Tamaño y pantallas', 'Prueba «Tamaño» (abajo a la derecha) y abre la app en otra pantalla y en el móvil. ¿Todo cabe sin barras raras?'],
     ['g16', 'Tu oído', 'Compara una mezcla de EpicStudio Lite con la del programa de escritorio con la misma toma.'],
   ];
@@ -1531,7 +1634,7 @@
     modal({ title: 'EpicStudio Lite', sub: 'Versión ' + VERSION + ' · Áleran Vocals', body: h('div', { class: 'stack' },
       h('img', { src: 'assets/aleran_logo.png', alt: 'Áleran Vocals', style: { width: '220px', alignSelf: 'center' } }),
       h('p', { class: 'dim' }, 'La versión web de EpicStudio para los alumnos de Áleran. Todo el procesado (compresores, ecualizador, de-esser, saturación, reverb, delay, limitador y medidor de sonoridad) está escrito desde cero y funciona dentro de tu navegador: tu voz no sale de tu ordenador.'),
-      h('p', { class: 'faint', style: { fontSize: '12px' } }, 'Uso exclusivo para alumnos de Áleran Vocals. Codificador MP3: LAME (lamejs, LGPL). Tipografías Inter, Cinzel y JetBrains Mono (OFL).')) });
+      h('p', { class: 'faint', style: { fontSize: '12px' } }, 'Uso exclusivo para alumnos de Áleran Vocals. Codificador MP3: LAME (lamejs, LGPL). Tipografías Inter, Cinzel y JetBrains Mono (OFL).' + (window.QuitaVoz && QuitaVoz.visible ? ' Quitar la voz: Demucs, modelo htdemucs_6s, de Alexandre Défossez, Simon Rouard y colaboradores (Meta AI): «Hybrid Transformers for Music Source Separation» (ICASSP 2023) y «Hybrid Spectrogram and Waveform Source Separation» (ISMIR 2021). Código de Demucs: MIT. Versión para navegador: AudioWeb. Motor: ONNX Runtime Web, de Microsoft (MIT).' : ''))) });
   }
 
   // ───────────────────────── sesión (IndexedDB) ─────────────────────────
@@ -1572,7 +1675,7 @@
     if (grabando()) return;
     if (!confirm('¿Empezar de cero? Se quitan la base y todas las tomas de este navegador (tus presets se conservan).')) return;
     AF.ref = AF.refDe = AF.refProm = null; AF.error = '';
-    motor.stop(); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); motor.base = null; motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.auto = null; S.autoExtra = null; S.baseNombre = ''; S.bpmManual = false; S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 };
+    motor.stop(); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); motor.base = null; S.baseQuitada = null; motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.auto = null; S.autoExtra = null; S.baseNombre = ''; S.bpmManual = false; S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 };
     elegirPreset(S.presetId); pintarTomas(); calcPicos(); actualizarCabecera(); guardarSesion(); autoNotas.innerHTML = ''; expRes.innerHTML = '';
   }
 
@@ -1581,6 +1684,7 @@
     const t = S.tomas[S.tomaSel];
     infoLine.textContent = (motor.base ? 'Base: ' + (S.baseNombre || '') + ' (' + tiempo(motor.base.duration).replace(/,\d$/, '') + ')' : 'Sin base') + ' · ' + (t ? 'Voz: ' + t.nombre : 'sin voz');
     baseOk.replaceChildren(...(motor.base ? [icon('check'), (S.baseNombre || 'Base') + ' · ' + (S.params.bpm || 120) + ' BPM'] : []));
+    pintarQuitaVoz();
     visorInfo.textContent = motor.base || t ? 'Clic: ir a ese punto · arrastrar en la regla: repetir un trozo' : '';
     bpmIn.value = S.params.bpm;
     actualizarPasos();
@@ -1611,7 +1715,7 @@
     if (m === 'sencillo') S.params.bypass = false;
     S.modo = m;
     content.replaceChildren(visorBox, m === 'sencillo' ? simple : adv);
-    refresh(); push(); pintarTomas(); calcPicos(); guardarEstado();
+    refresh(); push(); pintarTomas(); calcPicos(); guardarEstado(); pintarQuitaVoz();
     window.scrollTo({ top: 0 });
   }
 
@@ -1629,7 +1733,7 @@
   // el navegador puede suspender el audio al cambiar de pestaña en móviles
   document.addEventListener('visibilitychange', () => { if (!document.hidden && motor.ctx && motor.ctx.state === 'suspended' && motor.playing) motor.ctx.resume(); });
   window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { calcPicos(); dibujarEq(); dibujarCurvas(); }, 120); });
-  window.addEventListener('beforeunload', (e) => { if (recState) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (recState || quitaTrabajando) { e.preventDefault(); e.returnValue = ''; } });
 
   // ───────────────────────── arranque ─────────────────────────
   function arrancar() {

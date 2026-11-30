@@ -319,7 +319,7 @@ option, optgroup { background: #241b1b; color: var(--text); }
   .content { padding: 10px; }
   .emblem { display: none; }
   .statusbar .marca { display: none; }
-  .histbar { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 150; background: #140d0d; padding: 6px; border-radius: 14px; border: 1px solid rgba(208,32,46,0.35); box-shadow: 0 6px 22px rgba(0,0,0,0.6); }
+  .histbar { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 90; background: #140d0d; padding: 6px; border-radius: 14px; border: 1px solid rgba(208,32,46,0.35); box-shadow: 0 6px 22px rgba(0,0,0,0.6); }
   .histbar .btn { height: 44px; min-width: 44px; }
   .histbar .lbltxt { display: none; }
   .content { padding-bottom: 80px; }
