@@ -46,7 +46,7 @@
   /** Empieza a separar. Devuelve { promesa, cancelar }.
    *  Si la gráfica falla o se queda parada, cierra el Worker, avisa con { tipo: 'cambio' } y empieza de cero con el procesador. */
   function separar(buffer, aviso, gpu) {
-    let w = null, hecho = false, quieto = 0, limite = 60, antes = performance.now(), res, rej;
+    let w = null, hecho = false, quieto = 0, limite = 60 + buffer.duration, calculando = false, fuente = null, antes = performance.now(), res, rej;
     const promesa = new Promise((a, b) => { res = a; rej = b; });
     const cerrar = () => { if (w) { w.terminate(); w = null; } };
     const fin = (f, x) => { if (hecho) return; hecho = true; clearInterval(vigia); cerrar(); f(x); };
@@ -54,6 +54,7 @@
     let modo = gpu ? 'webgpu' : 'wasm';
     const fallar = (e) => {
       if (hecho) return;
+      if (!fuente) return fin(rej, error('memoria', 'No se ha podido preparar el audio.')); // aún se estaba pasando a estéreo
       if (modo === 'webgpu' && e.clase === 'calculo') {
         console.warn('Quitar la voz: la tarjeta gráfica ha fallado; sigue el procesador.', e.message);
         cerrar(); modo = 'wasm'; aviso({ tipo: 'cambio' }); arrancar();
@@ -62,19 +63,19 @@
     // vigilante: cuenta los segundos sin noticias. Con el equipo suspendido o la pestaña dormida, cada salto cuenta 10 s como mucho
     const vigia = setInterval(() => {
       const t = performance.now(); quieto += Math.min(10, (t - antes) / 1000); antes = t;
-      if (quieto > limite) { quieto = 0; fallar(error('calculo', 'El cálculo se ha quedado parado.')); }
+      if (quieto > limite) { quieto = 0; fallar(calculando ? error('calculo', 'El cálculo se ha quedado parado.') : error('red', 'La carga se ha quedado parada.')); }
     }, 2000);
     const largo = 60 + buffer.duration; // preparar el audio y terminar depende de lo que dure la canción
     function arrancar() {
-      quieto = 0; limite = 90;
-      let este = null, calculando = false;
+      quieto = 0; limite = 90; calculando = false;
+      let este = null;
       try {
         const canales = []; for (let c = 0; c < Math.min(2, fuente.numberOfChannels); c++) canales.push(fuente.getChannelData(c).slice());
         este = w = new Worker(new URL('js/quitavoz-worker.js' + version, document.baseURI), { type: 'module' });
         w.onmessage = (e) => {
           if (w !== este || hecho) return;
           const m = e.data; quieto = 0; if (m.tipo === 'modo') calculando = true;
-          if (m.tipo === 'avance') limite = m.n >= m.de ? largo : modo === 'webgpu' ? 90 : 600;
+          if (m.tipo === 'avance') limite = m.n >= m.de ? largo : modo === 'webgpu' ? (m.calculado ? 90 : largo + 120) : 600; // con un principio en silencio, la gráfica aún no ha arrancado
           else if (m.tipo === 'modo') limite = largo + (modo === 'webgpu' ? 120 : 600);
           else if (m.tipo === 'fase') limite = largo + (m.fase === 'audio' ? (modo === 'webgpu' ? 120 : 600) : 0);
           else limite = 90; // descarga o espera a otra pestaña (el Worker corta a los 45 s sin datos)
@@ -87,7 +88,6 @@
         w.postMessage({ canales, sr: fuente.sampleRate, cfg: { modo, archivos: ARCHIVOS, motor: MOTOR } }, canales.map((x) => x.buffer));
       } catch (e) { fin(rej, error('memoria', e.message)); }
     }
-    let fuente = null;
     aEstereo(buffer).then((b) => { fuente = b; if (!hecho) arrancar(); }, (e) => fin(rej, error('memoria', e.message)));
     return { promesa, cancelar() { fin(rej, Object.assign(new Error('Cancelado.'), { cancelado: true })); } };
   }

@@ -359,7 +359,7 @@ function micSource(ctx, stream) {
       if (o.modo === 'voz') { p.base.mute = true; p.master.on = false; p.master.ganancia = 0; p.base.hueco = 0; }
       const lat = new D.VoxEngine(sr).latency;
       const fx = p.reverb.on ? p.reverb.decay * 1.6 : 0.3;
-      const tail = Math.min(10, Math.max(fx, p.delay.on ? 2.5 : 0, 0.5));
+      const tail = Math.min(10, Math.max(fx, p.delay.on ? D.colaEco(p.delay, p.bpm) : 0, 0.5));
       const t0 = Math.max(0, o.desde || 0); // trozo opcional (la mezcla automática solo mide un fragmento)
       const dur = (o.hasta ? Math.min(o.hasta, this.duracion()) : this.duracion()) - t0 + tail;
       const len = Math.ceil(dur * sr) + lat;

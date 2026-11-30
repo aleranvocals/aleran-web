@@ -1049,7 +1049,8 @@
         const esta = tarea, r = await esta.promesa;
         if (recState) pon(1, 'Listo: se pondrá cuando termines de grabar.');
         while (recState && tarea === esta) await new Promise((ok) => setTimeout(ok, 400));
-        if (tarea !== esta || motor.base !== orig) return; // cancelado o cambió la canción mientras esperaba
+        if (tarea !== esta) return; // cancelado mientras esperaba
+        if (motor.base !== orig) { m.close(); return; } // ya no está esa canción
         const b = motor.ctx.createBuffer(2, orig.length, orig.sampleRate); r.pista.forEach((c, i) => { b.copyToChannel(c, i); r.pista[i] = null; });
         const nombrePista = nombre.replace(/\.(wav|wave|mp3|m4a|aac|flac|ogg|opus|webm|aiff?)$/i, '').replace(/( \(sin voz\))+$/, '') + ' (sin voz)';
         acabar(); quitaAbierta = null;
@@ -1339,7 +1340,10 @@
   // ───────────────────────── presets ─────────────────────────
   function opcionesPresets() {
     const mis = misPresets();
-    const o = [{ group: 'Estilos de Áleran', items: PRESETS.map((p) => ({ v: p.id, label: p.nombre })) }];
+    // por apartados, en el orden en que sale cada grupo; los que no tengan van en «Estilos de Áleran»
+    const grupos = new Map();
+    for (const p of PRESETS) { const g = p.grupo || 'Estilos de Áleran'; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push({ v: p.id, label: p.nombre }); }
+    const o = [...grupos].map(([group, items]) => ({ group, items }));
     if (mis.length) o.push({ group: 'Mis presets', items: mis.map((p) => ({ v: p.id, label: p.nombre })) });
     return o;
   }
@@ -1604,7 +1608,8 @@
     ['g20', 'Armónicos', 'Canta una nota aguda larga o un grito y sube «Armónicos». ¿La nota brilla más, como con tu EQ de octavas en Audition? En avanzado, mira «Nota ahora».'],
     ['g21', 'Efecto en pausas', 'Mueve «Efecto en pausas»: a la derecha, ¿el eco y la reverb florecen en los huecos y se apartan al cantar?'],
     ['g22', 'Vocal rider', 'En el avanzado, enciende y apaga el «Vocal rider» con una toma donde cantes unas frases más flojas que otras. ¿Sube las flojas sin que se note? ¿Al empezar cada frase NO sube y luego baja? Al apagarlo, ¿el volumen vuelve sin salto?'],
-    ['g23', 'Estilos equilibrados', 'Prueba los 9 estilos con la misma toma. ¿La voz va metida en la pista (ni encima ni tapada)? ¿Cada estilo suena a lo que dice su nombre?'],
+    ['g23', 'Estilos equilibrados', 'Prueba varios estilos de cada grupo con la misma toma. ¿La voz va metida en la pista (ni encima ni tapada)? ¿Cada estilo suena a lo que dice su nombre?'],
+    ['g33', 'Estilos nuevos', 'Prueba los 19 estilos nuevos (Rock de estadio, Hard rock, Growl, R&B, Trap…). ¿Se notan la reverb y el eco en los huecos sin tapar la voz al cantar? Si haces guturales, prueba Growl y Scream.'],
     ['g24', 'Voz de móvil', 'Graba con el móvil (o carga una toma de móvil). ¿La mezcla automática enciende «Voz de móvil» y lo explica? Apágalo y enciéndelo: ¿suena más a micro de estudio, con menos ruido y más agudos, sin cambiar quién eres?'],
     ['g25', 'Realce y brillo', 'En el avanzado, con la mezcla automática hecha, enciende y apaga el Realce. ¿La banda «Aire» de la EQ baja al encenderlo y vuelve al apagarlo (sin brillo de más)?'],
     ['g26', 'Modo avanzado ordenado', 'Pasa por las 5 etapas en tu pantalla y en el móvil. ¿Las tarjetas encajan sin huecos? ¿Encuentras lo que buscas? Abre «Más ajustes» en alguna y prueba «Ver todo».'],
@@ -1674,6 +1679,7 @@
   async function empezarDeCero() {
     if (grabando()) return;
     if (!confirm('¿Empezar de cero? Se quitan la base y todas las tomas de este navegador (tus presets se conservan).')) return;
+    if (quitaAbierta) quitaAbierta.cambio();
     AF.ref = AF.refDe = AF.refProm = null; AF.error = '';
     motor.stop(); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); motor.base = null; S.baseQuitada = null; motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.auto = null; S.autoExtra = null; S.baseNombre = ''; S.bpmManual = false; S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 };
     elegirPreset(S.presetId); pintarTomas(); calcPicos(); actualizarCabecera(); guardarSesion(); autoNotas.innerHTML = ''; expRes.innerHTML = '';

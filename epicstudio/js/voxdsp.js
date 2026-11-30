@@ -957,6 +957,11 @@ function voxdspModule() {
 
   // ───────────────────────── delay sincronizado ─────────────────────────
   const DIVISIONES = { '1/2': 2, '1/4': 1, '1/4.': 1.5, '1/4t': 2 / 3, '1/8': 0.5, '1/8.': 0.75, '1/8t': 1 / 3, '1/16': 0.25 };
+  /** segundos que tarda el eco en bajar 40 dB (mínimo 2,5; máximo 10): es lo que se alarga la exportación para no cortarlo */
+  function colaEco(p, bpm) {
+    const td = Math.min(2.5, delaySeconds(p, bpm)), fb = p.feedback / 100;
+    return Math.max(2.5, Math.min(10, td * (1 + (fb > 0 ? Math.ceil(Math.log(0.01) / Math.log(fb)) : 0))));
+  }
   function delaySeconds(p, bpm) {
     if (p.sync) return (DIVISIONES[p.division] || 1) * 60 / clamp(bpm || 120, 30, 300);
     return clamp(p.ms || 300, 1, 2500) / 1000;
@@ -2011,7 +2016,7 @@ function voxdspModule() {
     dbToLin, linToDb, clamp, design, biquadMag, Biquad, butterworthStages, bandStages, eqResponseDb, DelayLine,
     Upsampler4, Downsampler4, OS_H, kWeighting, LufsMeter, truePeak, analyzeLoudness, gainComputer, compStatic, compTransfer, FET_TABLE,
     Compressor, Gate, Corrector, CoroBus, PistaEQ, Realce, FFT, Suavizador, Armonicos, NOTAS, notaHz, ESCALAS, analizarAfinacion, referenciaAfinacion, centrosAfinacion, referenciaVoz, planAfinacion, curvaAfinacion, afinarVoz, Equalizer, DeEsser, Saturator, Doubler, StereoDelay, PlateReverb, FdnReverb, Reverb, Limiter, Rider,
-    VoxEngine, defaultParams, mergeParams, validarParams, prepararParams, DIVISIONES, delaySeconds,
+    VoxEngine, defaultParams, mergeParams, validarParams, prepararParams, DIVISIONES, delaySeconds, colaEco,
   };
 
   // ───────────────────────── AudioWorklet ─────────────────────────

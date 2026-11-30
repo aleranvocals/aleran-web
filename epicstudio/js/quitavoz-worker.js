@@ -91,7 +91,7 @@ self.onmessage = async (ev) => {
       const r = { freq: await sal.freq.getData(), time: await sal.time.getData() };
       for (const t of [sal.freq, sal.time]) if (t.dispose) t.dispose();
       return r;
-    }, (n, de) => decir({ tipo: 'avance', n, de, ms: performance.now() - (t1 || t0) }), { fase: (f) => decir({ tipo: 'fase', fase: f }) });
+    }, (n, de) => decir({ tipo: 'avance', n, de, calculado: !!t1, ms: performance.now() - (t1 || t0) }), { fase: (f) => decir({ tipo: 'fase', fase: f }) });
     decir({ tipo: 'listo', modo: cfg.modo, pista: res.pista, ms: performance.now() - t0 }, [...new Set(res.pista.map((x) => x.buffer))]);
   } catch (e) {
     const memoria = e instanceof RangeError || /out of memory|allocation failed|memory access/i.test((e && e.message) || '');
