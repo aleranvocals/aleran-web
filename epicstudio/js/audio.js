@@ -22,6 +22,45 @@ function micSource(ctx, stream) {
     return workletURL;
   }
 
+  // Compresor de la escucha directa: sin mirar por adelantado, así que no añade ni una muestra de retraso (el DynamicsCompressor del navegador suma unos 6 ms)
+  let compURL = null;
+  function getCompURL() {
+    if (!compURL) compURL = URL.createObjectURL(new Blob([`registerProcessor('vox-comp-directo', class extends AudioWorkletProcessor {
+      static get parameterDescriptors() { return [{ name: 'cantidad', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }, { name: 'ruido', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }]; }
+      constructor() { super(); this.env = 0; this.gr = 0; this.q = 0; this.ex = 0; this.r = 0; }
+      process(ins, outs, p) {
+        const x = ins[0][0], y = outs[0][0]; if (!x) { y.fill(0); return true; }
+        const at = Math.exp(-1 / (0.004 * sampleRate)), re = Math.exp(-1 / (0.12 * sampleRate)), ob = p.cantidad[0], oru = p.ruido[0];
+        for (let i = 0; i < x.length; i++) {
+          this.q += (ob - this.q) * 0.001; const q = this.q, a = Math.abs(x[i]) || 0;
+          this.env = a > this.env ? a : Math.max(a, this.env * re);
+          const n = 20 * Math.log10(this.env + 1e-6) - (-14 - 14 * q), pend = 1 - 1 / (1 + 3 * q); // umbral de -14 a -28 dB, ratio de 1:1 a 4:1, codo de 6 dB
+          const g = n <= -3 ? 0 : n < 3 ? pend * (n + 3) * (n + 3) / 12 : pend * n;
+          this.gr = g > this.gr ? g + (this.gr - g) * at : g + (this.gr - g) * re;
+          this.r += (oru - this.r) * 0.001; // quitar ruido: baja con suavidad lo muy flojo (hasta 18 dB) y abre en 4 ms
+          const e = Math.min(18 * this.r, Math.max(0, -65 + 25 * this.r - 20 * Math.log10(this.env + 1e-6)) * this.r * 2);
+          this.ex = e < this.ex ? e + (this.ex - e) * at : e + (this.ex - e) * re;
+          y[i] = x[i] * Math.pow(10, (6 * q - this.gr - this.ex) / 20) || 0;
+        }
+        return true;
+      }
+    });
+    // limitador final, también sin mirar por adelantado: se puede subir mucho el volumen sin pasar de 0,7
+    registerProcessor('vox-lim-directo', class extends AudioWorkletProcessor {
+      constructor() { super(); this.g = 1; }
+      process(ins, outs) {
+        const x = ins[0], y = outs[0], re = 1 - Math.exp(-1 / (0.09 * sampleRate)); if (!x.length) { for (const c of y) c.fill(0); return true; }
+        for (let i = 0; i < y[0].length; i++) {
+          let pk = 0; for (const c of x) { const a = Math.abs(c[i]); if (a > pk) pk = a; }
+          const t = pk > 0.7 ? 0.7 / pk : 1; this.g = t < this.g ? t : this.g + (t - this.g) * re;
+          for (let c = 0; c < y.length; c++) y[c][i] = x[Math.min(c, x.length - 1)][i] * this.g || 0;
+        }
+        return true;
+      }
+    });`], { type: 'application/javascript' }));
+    return compURL;
+  }
+
   // Afinador (25/11): el análisis y el desplazamiento de la toma van en un Worker (la página no se congela).
   let afWorker = null, afId = 0; const afPend = new Map();
   function afinadorWorker() {
@@ -72,7 +111,7 @@ function micSource(ctx, stream) {
       this.latInfo = { auto: 0, calibrada: null, ajuste: 0 };
       const l = leerLat(); if (typeof l.calibrada === 'number') this.latInfo.calibrada = l.calibrada; if (typeof l.ajuste === 'number') this.latInfo.ajuste = l.ajuste; if (typeof l.calSalida === 'number') this.latInfo.calSalida = l.calSalida;
       this.inputDevice = l.inputDevice || '';
-      this.mon = null; this._monT = 0; this.monAj = { vol: num(l.monVol, -30, 12, 0), reverb: num(l.monReverb, 0, 100, 25), estable: l.monEstable === true, salida: num(l.monSalida, 0, 2, 0) }; this.onMon = null;
+      this.mon = null; this._monT = 0; this.monAj = { vol: num(l.monVol2, -30, 30, 6), brillo: num(l.monBrillo, 0, 100, 30), cuerpo: num(l.monCuerpo, 0, 100, 15), ruido: num(l.monRuido, 0, 100, 0), reverb: num(l.monReverb, 0, 100, 25), comp: num(l.monComp, 0, 100, 35), estable: l.monEstable === true, salida: num(l.monSalida, 0, 2, 0) }; this.onMon = null;
       this.proc = Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, l.proc || {});
     }
 
@@ -202,7 +241,7 @@ function micSource(ctx, stream) {
       if (!inp) inp = 0.01;
       this.latInfo.auto = out + inp; this.latInfo.entrada = inp;
     }
-    guardarAjustes() { guardarLat({ calibrada: this.latInfo.calibrada, calSalida: this.latInfo.calSalida, ajuste: this.latInfo.ajuste, inputDevice: this.inputDevice, proc: this.proc, monVol: this.monAj.vol, monReverb: this.monAj.reverb, monEstable: this.monAj.estable, monSalida: this.monAj.salida }); }
+    guardarAjustes() { guardarLat({ calibrada: this.latInfo.calibrada, calSalida: this.latInfo.calSalida, ajuste: this.latInfo.ajuste, inputDevice: this.inputDevice, proc: this.proc, monVol2: this.monAj.vol, monBrillo: this.monAj.brillo, monCuerpo: this.monAj.cuerpo, monRuido: this.monAj.ruido, monReverb: this.monAj.reverb, monComp: this.monAj.comp, monEstable: this.monAj.estable, monSalida: this.monAj.salida }); }
     _claveMicro() { return JSON.stringify([this.inputDevice, this.proc]); }
 
     async listarEntradas() {
@@ -255,6 +294,10 @@ function micSource(ctx, stream) {
         if (!src) src = micSource(this.ctx, st);
       } catch (e) { fuera(); throw e; }
       const ctx = propio || this.ctx, sr = ctx.sampleRate;
+      let comp = null, lim = null; // si el navegador no puede, se oye igual pero sin compresión
+      try { await Promise.race([ctx.audioWorklet.addModule(getCompURL()), new Promise((_, rej) => setTimeout(() => rej(new Error('tarda demasiado')), 2000))]); comp = new AudioWorkletNode(ctx, 'vox-comp-directo', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' }); lim = new AudioWorkletNode(ctx, 'vox-lim-directo', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' }); }
+      catch (e) { console.warn('Escucha sin compresión:', e); }
+      if (turno !== this._monT) { src.disconnect(); fuera(); return false; }
       const G = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
       const mono = G(1); mono.channelCount = 1; mono.channelCountMode = 'explicit';
       const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
@@ -266,21 +309,24 @@ function micSource(ctx, stream) {
       sh.curve = cv;
       const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0;
       const sal = ctx.createAnalyser(); sal.fftSize = 4096; sal.smoothingTimeConstant = 0; sh.connect(sal);
-      src.connect(mono); mono.connect(hp); hp.connect(an); hp.connect(vol); hp.connect(conv); conv.connect(rev); rev.connect(vol); vol.connect(sh); sh.connect(fade); fade.connect(ctx.destination);
-      const m = this.mon = { ctx, propio: !!propio, stream: st, clave, nodos: [src, mono, hp, conv, rev, vol, sh, fade, an, sal], rev, vol, fade, callado: false };
+      const ton = ctx.createAnalyser(); ton.fftSize = 4096; ton.smoothingTimeConstant = 0; hp.connect(ton); // el pitido se busca en el micro, antes de los efectos; el nivel, a la salida
+      src.connect(mono); mono.connect(hp); hp.connect(an);
+      const eq = (tipo, hz) => { const f = ctx.createBiquadFilter(); f.type = tipo; f.frequency.value = hz; return f; }, cuerpo = eq('lowshelf', 220), brillo = eq('highshelf', 4500);
+      hp.connect(cuerpo); cuerpo.connect(brillo); const voz = comp || brillo; if (comp) brillo.connect(comp); voz.connect(vol); voz.connect(conv); conv.connect(rev); rev.connect(vol); if (lim) { vol.connect(lim); lim.connect(sh); } else vol.connect(sh); sh.connect(fade); fade.connect(ctx.destination);
+      const m = this.mon = { ctx, propio: !!propio, stream: st, clave, nodos: [src, mono, hp, conv, rev, vol, sh, fade, an, sal, ton, cuerpo, brillo, ...(comp ? [comp] : []), ...(lim ? [lim] : [])], comp, cuerpo, brillo, rev, vol, fade, callado: false };
       st.getAudioTracks()[0].addEventListener('ended', () => { if (this.mon === m) { this.apagarMonitor(); if (this.onMon) this.onMon('micro'); } });
-      // acople: lo que SALE es fuerte y casi una sola frecuencia quieta durante 1 s (o esa frecuencia recortada: solo armónicos impares).
+      // acople: lo que SALE es fuerte y casi una sola frecuencia quieta durante 1,4 s (o esa frecuencia recortada: solo armónicos impares).
       // Una voz lleva armónicos pares, así que no lo apaga aunque sea muy fuerte
       const x = new Float32Array(an.fftSize), y = new Float32Array(sal.fftSize), f = new Float32Array(sal.frequencyBinCount); let pita = 0, k0 = -9;
       m.timer = setInterval(() => {
         an.getFloatTimeDomainData(x); let e = 0, pk = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; }
         m.pico = pk; sal.getFloatTimeDomainData(y); for (let i = 0; i < y.length; i++) e += y[i] * y[i];
         if (Math.sqrt(e / y.length) < 0.22 || m.callado) { pita = 0; return; }
-        sal.getFloatFrequencyData(f); let tot = 0, k = 0; for (let i = 0; i < f.length; i++) { const p = Math.pow(10, f[i] / 10); tot += p; if (f[i] > f[k]) k = i; }
+        ton.getFloatFrequencyData(f); let tot = 0, k = 0; for (let i = 0; i < f.length; i++) { const p = Math.pow(10, f[i] / 10); tot += p; if (f[i] > f[k]) k = i; }
         const banda = (c) => { let z = 0; for (let i = Math.max(0, c - 3); i <= Math.min(f.length - 1, c + 3); i++) z += Math.pow(10, f[i] / 10); return z; };
-        const f1 = banda(k); let imp = f1; for (let n = 3; n <= 15 && k * n < f.length; n += 2) imp += banda(k * n);
-        pita = f1 > 0.74 * tot && imp > 0.93 * tot && (pita === 0 || Math.abs(k - k0) <= 1) ? pita + 1 : 0; k0 = k;
-        if (pita >= 12 && this.mon === m) { this.apagarMonitor(); if (this.onMon) this.onMon('acople'); }
+        const f1 = banda(k); let imp = f1; for (let n = 3; n <= 25 && k * n < f.length; n += 2) imp += banda(k * n);
+        pita = f1 > 0.74 * tot && imp > 0.95 * tot && (pita === 0 || Math.abs(k - k0) <= 1) ? pita + 1 : 0; k0 = k;
+        if (pita >= 17 && this.mon === m) { this.apagarMonitor(); if (this.onMon) this.onMon('acople'); }
       }, 80);
       m.revisa = () => { // el sistema puede cortar el audio (una llamada en el iPhone): se reanuda o se avisa; nunca queda encendido sin sonar
         if (this.mon !== m || ctx.state === 'running' || document.hidden) return; ctx.resume().catch(() => {});
@@ -293,7 +339,9 @@ function micSource(ctx, stream) {
     }
     ajustarMonitor(o) {
       if (o) Object.assign(this.monAj, o); const m = this.mon; if (!m) return; const t = m.ctx.currentTime;
-      m.vol.gain.setTargetAtTime(D.dbToLin(this.monAj.vol), t, 0.02); m.rev.gain.setTargetAtTime(Math.pow(this.monAj.reverb / 100, 1.5) * 1.6, t, 0.02);
+      m.vol.gain.setTargetAtTime(D.dbToLin(this.monAj.vol), t, 0.02); if (m.comp) { m.comp.parameters.get('cantidad').setValueAtTime(this.monAj.comp / 100, t); m.comp.parameters.get('ruido').setValueAtTime(this.monAj.ruido / 100, t); }
+      m.cuerpo.gain.setTargetAtTime(this.monAj.cuerpo * 0.08, t, 0.02); m.brillo.gain.setTargetAtTime(this.monAj.brillo * 0.09, t, 0.02);
+      m.rev.gain.setTargetAtTime(Math.pow(this.monAj.reverb / 100, 1.5) * 1.6, t, 0.02);
     }
     // lo calla un momento (calibrar, o grabar oyéndose de otra forma) sin cerrar el micro
     callarMonitor(si) { const m = this.mon; if (!m || m.callado === !!si) return; m.callado = !!si; m.fade.gain.cancelScheduledValues(m.ctx.currentTime); m.fade.gain.setTargetAtTime(si ? 0 : 1, m.ctx.currentTime, 0.015); }
@@ -551,5 +599,6 @@ function micSource(ctx, stream) {
     }
   }
 
+  Motor.compURL = getCompURL; // para las pruebas
   window.Motor = Motor;
 })();
