@@ -36,7 +36,7 @@
     [0, 3, 5].forEach((i) => { p.eq.bandas[i] = clone(a.eq.bandas[i]); });
     if (a.eq.bandas[2].on) { p.eq.bandas[2].f = a.eq.bandas[2].f; p.eq.bandas[2].g = Math.min(p.eq.bandas[2].g, a.eq.bandas[2].g); }
     p.deesser.fMin = a.deesser.fMin; p.deesser.fMax = a.deesser.fMax; if (a.deesser.on) p.deesser.on = true;
-    if (a.corrector) p.corrector = clone(a.corrector); // «Voz de móvil» es de tu micro, no del estilo
+    if (a.corrector) p.corrector = clone(a.corrector); // «Grabación con móvil» es de tu micro, no del estilo
     const ex = S.autoExtra || {}; if (ex.pres) p.eq.bandas[4].g = Math.min(6, p.eq.bandas[4].g + ex.pres); if (ex.aire && !p.realce.on) p.eq.bandas[6].g = Math.min(6, p.eq.bandas[6].g + ex.aire);
     p.voz.volumen = a.voz.volumen; p.base.volumen = a.base.volumen; p.base.huecoFreq = a.base.huecoFreq;
     return p;
@@ -213,13 +213,13 @@
     for (const r of REG) { const v = val(r.src, r.path); if (v !== undefined) r.w.set(v); }
     visibilidad(); dibujarEq(); dibujarCurvas(); actualizarPresetUI(); actualizarCabecera(); infoMovil(); pintarAfInfo();
   }
-  // qué ha medido la mezcla automática de tu micro (tarjeta «Voz de móvil»)
+  // qué ha medido la mezcla automática de tu micro (tarjeta «Grabación con móvil»)
   function limpiarInfoMovil(i) { if (!i || typeof i !== 'object') return undefined; return { movil: !!i.movil, corte: D.clamp(+i.corte || 0, 0, 24000), ruidoRel: D.clamp(+i.ruidoRel || -99, -99, 0), texto: String(i.texto || '').slice(0, 300) }; }
   function infoMovil() {
     const el = document.getElementById('corInfo'); if (!el) return; const i = S.autoExtra && S.autoExtra.corrector, c = S.params.corrector;
     if (!i) { el.textContent = 'Haz la mezcla automática (se hace sola al grabar) para que mida tu micro.'; return; }
     const curva = (c.curva || []).map((v, k) => [v, [160, 226, 320, 453, 640, 905, 1280, 1810, 2560, 3620, 5120, 7241, 10240][k]]).filter((q) => Math.abs(q[0]) >= 1).map((q) => (q[0] > 0 ? '+' : '') + num(q[0]) + ' dB en ' + fmt.hz(q[1]));
-    el.textContent = (i.movil ? 'Parece un móvil o un micro sencillo. ' : 'Tu micro suena a estudio: no hace falta (puedes encenderlo igual). ') + 'Agudos hasta ' + fmt.hz(i.corte) + ' · ' + (i.ruidoRel > -98 ? 'ruido de fondo ' + i.ruidoRel + ' dB bajo tu voz' : 'sin silencios para medir el ruido') + (curva.length ? ' · EQ: ' + curva.join(', ') : '') + '.';
+    el.textContent = 'Enciéndela solo si grabaste con el móvil o un micro sencillo. Medido en tu voz: ' + 'Agudos hasta ' + fmt.hz(i.corte) + ' · ' + (i.ruidoRel > -98 ? 'ruido de fondo ' + i.ruidoRel + ' dB bajo tu voz' : 'sin silencios para medir el ruido') + (curva.length ? ' · EQ: ' + curva.join(', ') : '') + '.';
   }
   function visibilidad() { for (const v of VIS) v.el.classList.toggle('hidden', !v.fn(S.params)); for (const c of CARDS) c.upd(); }
 
@@ -321,7 +321,7 @@
     return w.el;
   }
   function colSimple() {
-    const movilSw = Switch({ value: S.params.corrector.on, ayuda: 'Encender «Voz de móvil»', onChange: (v) => cambio('p', 'corrector.on', v) }); bind('p', 'corrector.on', movilSw);
+    const movilSw = Switch({ value: S.params.corrector.on, ayuda: 'Encender «Grabación con móvil»', onChange: (v) => cambio('p', 'corrector.on', v) }); bind('p', 'corrector.on', movilSw);
     const c1 = h('div', { class: 'panel stack' },
       h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st1' }, '1'), h('div', null, h('h2', null, 'Graba tu voz'), h('div', { class: 'sub' }, 'Carga la base y graba encima. O arrastra tus archivos.'))),
       h('button', { class: 'btn lg block', ayuda: 'Carga la base instrumental sobre la que vas a cantar.', onclick: () => elegirArchivo('base') }, icon('music'), 'Cargar la base'),
@@ -331,7 +331,7 @@
         h('button', { class: 'btn primary lg grow', ayuda: 'Grabar tu voz mientras suena la base. Usa auriculares.', onclick: () => abrirGrabacion() }, icon('rec'), 'Grabar'),
         h('button', { class: 'btn lg', ayuda: 'Si ya grabaste tu voz en otro sitio, cárgala aquí.', onclick: () => elegirArchivo('voz') }, icon('mic'), 'Cargar voz')),
       vozOk, listaTomasS,
-      h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' }, ayuda: 'Si grabaste con el móvil o un micro sencillo: quita el ruido de fondo, acerca tu voz al sonido de un micro de estudio y recupera agudos. La mezcla automática lo enciende sola si lo detecta.' }, movilSw.el, h('span', null, 'Voz de móvil → estudio')),
+      h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' }, ayuda: 'Si grabaste con el móvil o un micro sencillo: quita el ruido de fondo, acerca tu voz al sonido de un micro de estudio y recupera agudos. Está apagada: enciéndela solo si la necesitas.' }, movilSw.el, h('span', null, 'Grabación con móvil')),
       h('div', { class: 'tip' }, 'Consejo: graba con auriculares y canta a un palmo del micro. Si te equivocas, graba otra toma: se guardan todas y eliges la mejor.'));
     const c2 = h('div', { class: 'panel stack' },
       h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st2' }, '2'), h('div', null, h('h2', null, 'Escucha y elige estilo'), h('div', { class: 'sub' }, 'Dale play: la mezcla suena en directo mientras tocas.'))),
@@ -520,8 +520,8 @@
         K('afinador.velocidad', 'Velocidad', 0, 100, { fmt: fmt.pct, step: 1, ayuda: 'Lo rápido que llega a la nota. Bajo = más suave y natural; alto = más firme. El vibrato se respeta siempre.' }),
         SLP('afinador.escala', 'Notas', [{ v: 'cromatica', label: 'Todas (lo más seguro)' }, { v: 'mayor', label: 'Escala mayor' }, { v: 'menor', label: 'Escala menor' }], { ayuda: '«Todas» lleva cada nota al semitono más cercano. Si sabes la tonalidad de la canción, elige su escala: así nunca afina hacia una nota que no está en ella.' }),
         when(SLP('afinador.tonica', 'Tonalidad', D.NOTAS.map((n) => ({ v: n, label: n }))), (p) => p.afinador.escala !== 'cromatica'))) });
-    const corCard = card({ id: 'cor', title: 'Voz de móvil', on: 'corrector.on', body: h('div', null,
-      h('div', { class: 'desc' }, 'Para tomas grabadas con el móvil o un micro sencillo: quita el ruido de fondo aprendido en tus silencios, acerca el color de tu voz al de un micro de estudio (solo lo que se sale de lo normal: tu timbre se respeta) y recupera agudos que el móvil corta. La mezcla automática lo mide y lo enciende sola si hace falta. Lo que el móvil no captó no se recupera del todo.'),
+    const corCard = card({ id: 'cor', title: 'Grabación con móvil', on: 'corrector.on', body: h('div', null,
+      h('div', { class: 'desc' }, 'Para tomas grabadas con el móvil o un micro sencillo: quita el ruido de fondo aprendido en tus silencios, acerca el color de tu voz al de un micro de estudio (solo lo que se sale de lo normal: tu timbre se respeta) y recupera agudos que el móvil corta. Está apagada: enciéndela solo si grabaste así (la mezcla automática mide tu voz, pero nunca la enciende). Lo que el móvil no captó no se recupera del todo.'),
       h('div', { class: 'dim mono', id: 'corInfo', style: { fontSize: '11px', marginBottom: '8px' } }, ''),
       grMeter('gr-cor'), h('div', { class: 'grid sect' },
         K('corrector.cantidad', 'Hacia estudio', 0, 100, { fmt: fmt.pct, step: 1, ayuda: 'Cuánto se acerca el color de tu voz a un micro de estudio. 70 % es lo normal; 100 % aplica toda la corrección medida.' }),
@@ -1361,7 +1361,7 @@
     let p = paramsDePreset(pr); delete p._delante;
     p.bpm = bpm;
     p = aplicarAuto(p);
-    p.corrector = clone(S.params.corrector); // «Voz de móvil» es de tu micro: cambiar de estilo no toca lo que hayas ajustado
+    p.corrector = clone(S.params.corrector); // «Grabación con móvil» es de tu micro: cambiar de estilo no toca lo que hayas ajustado
     p.afinador = clone(S.params.afinador); // el Afinador es de tu voz, no del estilo
     p.pista = clone(S.params.pista); p.coros = clone(S.params.coros); // la pista y los coros son de tu canción
     p.voz.volumen = vozVol; p.base.volumen = baseVol; // cambiar de estilo no toca tus faders
@@ -1573,7 +1573,7 @@
       paso('m6', 'Elige estilo y escucha.', 'Al grabar se hace sola la <b>mezcla automática</b> (nivel, barro, resonancias, eses y volumen frente a la base). Cambia de estilo mientras suena. Los estilos de Áleran dejan tu voz <b>metida en la pista</b>, como en un disco, con los efectos floreciendo entre frases; casi todos llevan el <b>vocal rider</b>, que sube solo las frases que cantas más flojas.', 'lee «Lo que he ajustado»: te explica qué ha hecho con tu voz.'),
       paso('m6b', 'Afina tu voz (opcional).', 'Perilla <b>Afinación</b> en «Ajustes a tu gusto»: 0 % = apagada. Al soltarla, EpicStudio analiza tu toma entera y en un momento suena afinada (no es en directo). Lleva el centro de cada nota a su sitio respetando tu vibrato y tus deslizamientos, y afina respecto a la <b>base</b>. 30–60 % suena natural; 100 % deja las notas clavadas. En el modo avanzado (<b>1 · Voz → Afinador</b>) eliges la velocidad y la escala de la canción.', 'compara con <b>Bypass</b>: la voz debe sonar igual de natural, solo más afinada. Si oyes voz «robótica», baja la Cantidad o la Velocidad. Si la tarjeta dice que tu toma entera estaba más alta o más baja que la base, puede que grabaras con la base en otra afinación.'),
       paso('m7', 'Retoca a tu gusto.', '<b>Realce</b> (voz de radio: densa y siempre delante), voz delante, brillo, cuerpo, compresión, reverb, eco y <b>anchura</b>. Reverb y eco van en paralelo: tu voz seca no se toca, solo se suma más efecto. Doble clic en una perilla la deja como estaba.', 'si quieres mucho efecto pegado a la voz, en el modo avanzado baja el <b>ducking</b> del delay y de la reverb: el ducking aparta el efecto mientras cantas y lo deja sonar en los huecos.'),
-      paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Voz de móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
+      paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Grabación con móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
       h('h3', null, '4 · Exporta y comparte'),
       paso('m9', 'Exporta.', 'Botón <b>Exportar</b>: mezcla completa, solo tu voz con efectos o tu voz sin tocar; WAV o MP3; y el volumen final (Streaming −14 LUFS para Spotify/YouTube).', 'al terminar verás el volumen (LUFS) y el pico más alto. Con un «Volumen final» elegido, el pico nunca pasa de −1 dB.'),
       paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar preset</b> lo guarda en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
@@ -1610,7 +1610,7 @@
     ['g22', 'Vocal rider', 'En el avanzado, enciende y apaga el «Vocal rider» con una toma donde cantes unas frases más flojas que otras. ¿Sube las flojas sin que se note? ¿Al empezar cada frase NO sube y luego baja? Al apagarlo, ¿el volumen vuelve sin salto?'],
     ['g23', 'Estilos equilibrados', 'Prueba varios estilos de cada grupo con la misma toma. ¿La voz va metida en la pista (ni encima ni tapada)? ¿Cada estilo suena a lo que dice su nombre?'],
     ['g33', 'Estilos nuevos', 'Prueba los 19 estilos nuevos (Rock de estadio, Hard rock, Growl, R&B, Trap…). ¿Se notan la reverb y el eco en los huecos sin tapar la voz al cantar? Si haces guturales, prueba Growl y Scream.'],
-    ['g24', 'Voz de móvil', 'Graba con el móvil (o carga una toma de móvil). ¿La mezcla automática enciende «Voz de móvil» y lo explica? Apágalo y enciéndelo: ¿suena más a micro de estudio, con menos ruido y más agudos, sin cambiar quién eres?'],
+    ['g24', 'Grabación con móvil', 'Graba con el móvil (o carga una toma de móvil). ¿«Grabación con móvil» sigue apagada tras la mezcla automática? Enciéndela: ¿suena más a micro de estudio, con menos ruido y más agudos, sin cambiar quién eres? ¿Sigue encendida al cambiar de estilo y al repetir la mezcla automática?'],
     ['g25', 'Realce y brillo', 'En el avanzado, con la mezcla automática hecha, enciende y apaga el Realce. ¿La banda «Aire» de la EQ baja al encenderlo y vuelve al apagarlo (sin brillo de más)?'],
     ['g26', 'Modo avanzado ordenado', 'Pasa por las 5 etapas en tu pantalla y en el móvil. ¿Las tarjetas encajan sin huecos? ¿Encuentras lo que buscas? Abre «Más ajustes» en alguna y prueba «Ver todo».'],
     ['g27', 'Compresor en directo', 'Dale play y mira la gráfica de los compresores: ¿la bola recorre la curva y se ve cuánto comprime?'],

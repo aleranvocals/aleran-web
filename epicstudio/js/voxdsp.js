@@ -1248,7 +1248,7 @@ function voxdspModule() {
     volverACero() { return Math.abs(this.g) <= this.slew ? 0 : this.g - Math.sign(this.g) * this.slew; }
   }
 
-  // ───────────────────────── Voz de móvil → micro de estudio (24/11) ─────────────────────────
+  // ───────────────────────── Grabación con móvil → micro de estudio (24/11) ─────────────────────────
   // Para tomas grabadas con el móvil o un micro sencillo. Tres partes, SIN latencia (se puede escuchar mientras grabas):
   //  1. Limpieza de ruido en 4 bandas (cruces Linkwitz-Riley en 300, 2000 y 6000 Hz): cada banda baja solo cuando su nivel
   //     cae cerca del ruido aprendido en los silencios de la toma («ruidoBandas», dBFS RMS de la toma en bruto).
