@@ -351,12 +351,63 @@ function micSource(ctx, stream) {
     }
 
     // ── render sin conexión (exportar) ──
-    async render(o) {
-      // o: { params, modo: 'mezcla'|'voz', onProgress }
+    // o: { params, modo: 'mezcla'|'voz', onProgress(0..1, texto), objetivo (LUFS o null), picoReal, desde, hasta, sinCoros }
+    // Rápido (Workers, varios núcleos); si algo falla, como siempre. → { chans, master, encendido, integrado, lra, truePeak… } (lo último, solo el rápido)
+    async renderTodo(o) {
       await this.init();
-      const sr = this.sr;
+      if (window.RenderVox && typeof Worker !== 'undefined' && !o.clasico) {
+        const x = this._entradas(o);
+        if (x) try { return await window.RenderVox.mezclar(Object.assign(x, { onProgress: o.onProgress, objetivo: o.objetivo, picoReal: o.picoReal })); }
+        catch (e) { if (e && e.name === 'Cancelado') throw e; console.warn('Exportación rápida no disponible: se usa la normal.', e); }
+      }
+      let chans, p = JSON.parse(JSON.stringify(o.params)), encendido = false;
+      const pasos = o.objetivo === null || o.objetivo === undefined ? 1 : 3;
+      for (let it = 0; it < pasos; it++) {
+        chans = await this._renderClasico(Object.assign({}, o, { params: p, onProgress: (f) => o.onProgress && o.onProgress((it + f) / pasos, it ? 'Ajustando el volumen final (pasada ' + (it + 1) + ')…' : 'Mezclando…') }));
+        if (pasos === 1) break;
+        const I = D.analyzeLoudness(chans, this.sr).integrado; if (!isFinite(I)) break;
+        const d = o.objetivo - I; if (Math.abs(d) < 0.25) break;
+        const ng = D.clamp(p.master.ganancia + d, -24, 24); if (ng === p.master.ganancia || it === pasos - 1) break;
+        p.master.ganancia = ng; if (!p.master.on) { p.master.on = true; encendido = true; }
+      }
+      return { chans, master: p.master, encendido };
+    }
+    async render(o) { return (await this.renderTodo(Object.assign({}, o, { objetivo: null }))).chans; }
+    _modoParams(o) {
       const p = JSON.parse(JSON.stringify(o.params));
       if (o.modo === 'voz') { p.base.mute = true; p.master.on = false; p.master.ganancia = 0; p.base.hueco = 0; }
+      return p;
+    }
+    _cola(p) {
+      const fx = p.reverb.on ? p.reverb.decay * 1.6 : 0.3;
+      return Math.min(10, Math.max(fx, p.delay.on ? D.colaEco(p.delay, p.bpm) : 0, 0.5));
+    }
+    // lo que entra en la mezcla, ya colocado en la canción (las mismas fuentes que _renderClasico); null = mejor el método de siempre
+    _entradas(o) {
+      const sr = this.sr, p = this._modoParams(o), t0 = Math.max(0, o.desde || 0), a0 = Math.round(t0 * sr);
+      const dur = (o.hasta ? Math.min(o.hasta, this.duracion()) : this.duracion()) - t0 + this._cola(p), n = Math.ceil(dur * sr);
+      const coros = o.sinCoros ? [] : this.coros, vb = this.toma ? this.vozBuf(this.toma, p) : null;
+      if (!(n > 0) || [this.base, vb, ...coros.map((c) => this.vozBuf(c, p))].some((b) => b && b.sampleRate !== sr)) return null;
+      const poner = (dst, src, ini, g) => { const d = Math.round(ini * sr) - a0, k0 = Math.max(0, -d), k1 = Math.min(src.length, n - d); for (let k = k0; k < k1; k++) dst[d + k] += src[k] * g; };
+      const r = { fs: sr, params: p, n, voz: null, bl: null, br: null, cl: null, cr: null };
+      if (vb) { r.voz = new Float32Array(n); poner(r.voz, vb.getChannelData(0), this.toma.inicio, 1); }
+      if (this.base) {
+        const tomar = (c) => this.base.getChannelData(Math.min(c, this.base.numberOfChannels - 1)).subarray(Math.min(a0, this.base.length), Math.min(this.base.length, a0 + n));
+        r.bl = tomar(0); r.br = tomar(1);
+      }
+      if (coros.length) {
+        r.cl = new Float32Array(n); r.cr = new Float32Array(n);
+        for (const c of coros) { // volumen y panorama como en _coroSrc (StereoPanner con una fuente mono)
+          const x = this.vozBuf(c, p).getChannelData(0), g = D.dbToLin(c.vol || 0), q = this.ctx.createStereoPanner ? (D.clamp((c.pan || 0) / 100, -1, 1) + 1) * Math.PI / 4 : null;
+          poner(r.cl, x, c.inicio, q === null ? g : g * Math.cos(q)); poner(r.cr, x, c.inicio, q === null ? g : g * Math.sin(q));
+        }
+      }
+      return r;
+    }
+    async _renderClasico(o) {
+      await this.init();
+      const sr = this.sr;
+      const p = this._modoParams(o);
       const lat = new D.VoxEngine(sr).latency;
       const fx = p.reverb.on ? p.reverb.decay * 1.6 : 0.3;
       const tail = Math.min(10, Math.max(fx, p.delay.on ? D.colaEco(p.delay, p.bpm) : 0, 0.5));

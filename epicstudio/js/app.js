@@ -18,13 +18,21 @@
     ab: { A: null, B: null, cur: 'A' }, modificado: false, cancion: 0, // cancion: cambia con «Nueva canción»
   };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
-  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* almacenamiento lleno o bloqueado */ } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* almacenamiento lleno o bloqueado */ } };
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const getP = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
   const setP = (o, path, v) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++) a = a[ks[i]]; a[ks[ks.length - 1]] = v; };
 
   function presetPorId(id) { return PRESETS.find((p) => p.id === id) || misPresets().find((p) => p.id === id) || null; }
-  function misPresets() { return lsGet(LS_MIS, []); }
+  function misPresets() { const l = lsGet(LS_MIS, []); return Array.isArray(l) ? l.filter((p) => p && p.id && p.params) : []; }
+  // los nombres repetidos de antes («X (mío) (mío)») se arreglan al abrir; si dos quedaran iguales, el segundo lleva un número
+  const sinMios = (n) => String(n).replace(/(\s*\(m[ií]o\))+\s*$/i, '').trim() || 'Mi sonido';
+  function nombreLibre(nombre, lista, menosId) { const hay = (n) => lista.some((p) => p.id !== menosId && p.nombre.toLowerCase() === n.toLowerCase()); if (!hay(nombre)) return nombre; let k = 2; while (hay(nombre + ' ' + k)) k++; return nombre + ' ' + k; }
+  (function arreglarNombres() {
+    const l = misPresets(); let cambia = false;
+    for (const p of l) { const n = String(p.nombre || 'Mi sonido'); if (n !== p.nombre || /(\(m[ií]o\)\s*){2,}$/i.test(n)) { p.nombre = nombreLibre(sinMios(n) + (/\(m[ií]o\)\s*$/i.test(n) ? ' (mío)' : ''), l, p.id); cambia = true; } }
+    if (cambia) lsSet(LS_MIS, l);
+  })();
   function paramsDePreset(pr) { const p = D.prepararParams(pr ? pr.params : {}); p.bpm = S.params.bpm; p._delante = delanteDe(pr); return p; }
   // dB de la voz frente a la base del estilo; los presets sin dato van como la definitiva de Áleran (24/11)
   function delanteDe(pr) { return pr && typeof pr.delante === 'number' && isFinite(pr.delante) ? D.clamp(pr.delante, -12, 6) : -2.5; }
@@ -176,10 +184,11 @@
   }
   function deshacer() { clearTimeout(saveT); registrarHistorial(); if (!HIST.atras.length) return; HIST.adelante.push(HIST.ultimo); aplicarFoto(HIST.atras.pop()); toast('Deshecho', 'info', 900); }
   function rehacer() { clearTimeout(saveT); registrarHistorial(); if (!HIST.adelante.length) return; HIST.atras.push(HIST.ultimo); aplicarFoto(HIST.adelante.pop()); toast('Rehecho', 'info', 900); }
-  function guardarAjustes() { clearTimeout(saveT); registrarHistorial(); escribirEstado(); HIST.guardado = foto(); pintarHistorial(); toast('Ajustes guardados. Se cargarán la próxima vez que abras EpicStudio.', 'ok'); }
+  // lo que se carga al abrir EpicStudio (lo llama la ventana de guardar); false = el navegador no tiene sitio
+  function guardarEstadoAhora() { clearTimeout(saveT); registrarHistorial(); const ok = escribirEstado(); if (ok) HIST.guardado = foto(); pintarHistorial(); return ok; }
   const btnDeshacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Deshacer', ayuda: 'Deshacer el último cambio de la mezcla (Ctrl+Z)', onclick: () => deshacer() }, icon('undo'));
   const btnRehacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Rehacer', ayuda: 'Rehacer lo deshecho (Ctrl+Y)', onclick: () => rehacer() }, icon('redo'));
-  const btnGuardarAj = h('button', { class: 'btn', ayuda: 'Guarda la mezcla tal como está ahora. Si no la guardas, al recargar la página vuelve a la última que guardaste.', onclick: () => guardarAjustes() }, icon('save'), h('span', { class: 'lbltxt' }, 'Guardar ajustes'));
+  const btnGuardarAj = h('button', { class: 'btn', ayuda: 'Guarda tus ajustes con un nombre: uno nuevo o encima de uno tuyo. Se cargarán al abrir EpicStudio.', onclick: () => guardarPreset() }, icon('save'), h('span', { class: 'lbltxt' }, 'Guardar ajustes'));
   const histBar = h('div', { class: 'histbar' }, btnDeshacer, btnRehacer, btnGuardarAj);
   function pintarHistorial() {
     btnDeshacer.disabled = !HIST.atras.length; btnRehacer.disabled = !HIST.adelante.length;
@@ -361,7 +370,7 @@
       expRes,
       h('div', { class: 'caps', style: { marginTop: '10px' } }, 'Comparte tu sonido'),
       h('div', { class: 'row' },
-        h('button', { class: 'btn sm', ayuda: 'Guarda estos ajustes como un preset tuyo.', onclick: () => guardarPreset() }, icon('save'), 'Guardar preset'),
+        h('button', { class: 'btn sm', ayuda: 'Guarda estos ajustes con un nombre: uno nuevo o encima de uno tuyo. También puedes renombrar y borrar los que tienes.', onclick: () => guardarPreset() }, icon('save'), 'Guardar preset'),
         h('button', { class: 'btn sm', ayuda: 'Copia un enlace con tus ajustes para mandárselo a Áleran o a un compañero.', onclick: () => compartirPreset() }, icon('share'), 'Copiar enlace')));
     simple.append(c1, c2, c3);
   }
@@ -478,7 +487,7 @@
       h('div', { class: 'vsep' }),
       K('entrada.ganancia', 'Entrada', -24, 36, { fmt: fmt.db, step: 0.1, size: 'sm', ayuda: 'Nivel de tu voz al entrar a la cadena. La mezcla automática lo pone para que la voz cantada entre a −20 dBFS.' }),
       h('div', { class: 'field', style: { minWidth: '220px', flex: '1' } }, h('label', null, 'Estilo / preset'), h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, presetSelA.el,
-        h('button', { class: 'btn iconbtn', 'aria-label': 'Guardar preset', ayuda: 'Guardar como preset tuyo', onclick: () => guardarPreset() }, icon('save')),
+        h('button', { class: 'btn iconbtn', 'aria-label': 'Guardar preset', ayuda: 'Guardar los ajustes con un nombre, o encima de un preset tuyo', onclick: () => guardarPreset() }, icon('save')),
         h('button', { class: 'btn iconbtn', 'aria-label': 'Compartir', ayuda: 'Copiar enlace con estos ajustes', onclick: () => compartirPreset() }, icon('share')),
         h('button', { class: 'btn iconbtn', 'aria-label': 'Importar preset', ayuda: 'Abrir un archivo de preset (.json)', onclick: () => importarPreset() }, icon('upload')))),
       h('button', { class: 'btn primary', ayuda: 'Analiza tu voz y ajusta nivel, EQ correctiva, de-esser, tempo y volumen frente a la base.', onclick: () => mezclaAuto() }, icon('wand'), 'Mezcla auto'),
@@ -1116,12 +1125,14 @@
   let tomaId = 0;
   function nuevaToma(buffer, inicio, nombre) {
     S.tocado = true;
+    inicio = Math.round(inicio * buffer.sampleRate) / buffer.sampleRate; // siempre en una muestra exacta: suena igual en directo y al exportar
     const t = { id: ++tomaId, nombre: nombre || 'Toma ' + (S.tomas.length + 1), buffer, inicio, fecha: Date.now() };
     S.tomas.push(t); elegirToma(S.tomas.length - 1); guardarSesion();
     return t;
   }
   function nuevoCoro(buffer, inicio) { // toma grabada «como coro»: no pasa a ser la principal
     S.tocado = true;
+    inicio = Math.round(inicio * buffer.sampleRate) / buffer.sampleRate;
     const n = S.tomas.filter((x) => x.coro).length;
     const t = { id: ++tomaId, nombre: 'Coro ' + (n + 1), buffer, inicio, fecha: Date.now(), coro: true, cVol: -4, cPan: n % 2 ? 40 : -40 };
     S.tomas.push(t); sincCoros(); pintarTomas(); guardarSesion(); return t;
@@ -1375,19 +1386,72 @@
     refresh(); push();
     toast('Estilo: <b>' + escapar(pr.nombre) + '</b>', 'ok', 2200);
   }
-  async function guardarPreset() {
-    const n = await ask('Guardar preset', 'Nombre del preset', (presetPorId(S.presetId) || {}).nombre ? (presetPorId(S.presetId).nombre + ' (mío)') : 'Mi sonido');
-    if (!n) return;
-    const p = clone(efectivos()); delete p.bypass;
-    const mis = misPresets(); const id = 'mio-' + Date.now().toString(36);
-    mis.push({ id, nombre: n, descripcion: 'Preset guardado por ti el ' + new Date().toLocaleDateString('es-ES') + '.', origen: 'mio', delante: delanteDe(presetPorId(S.presetId)), params: p });
-    lsSet(LS_MIS, mis);
-    if (S.modo === 'sencillo') { S.params = p; S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 }; }
-    S.presetId = id; refresh(); push();
-    const dl = h('button', { class: 'btn sm', onclick: () => descargarPreset(n, p) }, icon('download'), 'Descargar archivo');
-    const m = modal({ title: 'Preset guardado', icon: 'check', body: h('div', { class: 'stack' }, h('div', null, '«' + n + '» está en «Mis presets» de este navegador.'),
-      h('div', { class: 'tip' }, 'Para pasarlo a otro ordenador o a Áleran, descarga el archivo o copia el enlace.'),
-      h('div', { class: 'foot' }, dl, h('button', { class: 'btn sm', onclick: () => { compartirPreset(); } }, icon('share'), 'Copiar enlace'), h('button', { class: 'btn primary sm', onclick: () => m.close() }, 'Hecho'))) });
+  const MACROS0 = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 };
+  const SIN_SITIO = 'El navegador no tiene sitio para guardar (o no le dejas). Borra presets que no uses o sal del modo privado. No se ha cambiado nada.';
+  // «Guardar ajustes» y «Guardar preset» son la misma ventana: nombre nuevo, o encima de uno tuyo; y la lista para renombrar y borrar
+  function guardarPreset() {
+    if (grabando() || document.querySelector('.modal')) return;
+    const act = presetPorId(S.presetId), mio = act && act.origen === 'mio' ? act : null;
+    const inp = h('input', { class: 'input', maxlength: 60, 'aria-label': 'Nombre', value: mio ? mio.nombre : nombreLibre(sinMios(act ? act.nombre : 'Mi sonido') + (act ? ' (mío)' : ''), misPresets()) });
+    const aviso = h('div', { class: 'dim', style: { fontSize: '12px', minHeight: '18px' }, 'aria-live': 'polite' });
+    const ok = h('button', { class: 'btn primary lg' }), renombra = h('button', { class: 'btn' }), lista = h('div', { class: 'list' });
+    const igual = () => { const n = inp.value.trim().toLowerCase(); return misPresets().find((p) => p.nombre.toLowerCase() === n) || null; };
+    const pinta = () => {
+      const n = inp.value.trim(), e = igual(), m2 = mio && misPresets().find((p) => p.id === mio.id);
+      ok.disabled = !n; ok.replaceChildren(icon('save'), e ? 'Sobrescribir «' + e.nombre + '»' : 'Guardar como nuevo');
+      const puede = !!(n && m2 && n !== m2.nombre && (!e || e.id === m2.id)); // mismo preset, otro nombre
+      renombra.classList.toggle('hidden', !puede); if (puede) renombra.textContent = 'Renombrar «' + m2.nombre + '» a este nombre';
+      aviso.textContent = !n ? 'Escribe un nombre.' : e ? 'Ya tienes uno con ese nombre: se guardará encima. Escribe otro nombre para conservar los dos.' : 'Se guardará como un preset nuevo.';
+    };
+    function pintaLista() {
+      lista.innerHTML = ''; const mis = misPresets();
+      if (!mis.length) { lista.appendChild(h('div', { class: 'tip' }, 'Todavía no tienes presets guardados.')); return; }
+      for (const p of mis) {
+        lista.appendChild(h('div', { class: 'item' + (p.id === S.presetId ? ' sel' : '') },
+          h('div', { class: 'grow' }, h('div', { class: 'nm' }, p.nombre), p.id === S.presetId ? h('div', { class: 'meta' }, 'El que estás usando') : null),
+          h('button', { class: 'btn sm ghost', 'aria-label': 'Cambiar el nombre de ' + p.nombre, onclick: async () => { const n = await ask('Cambiar el nombre', 'Nombre del preset', p.nombre); if (n) { renombrarPreset(p.id, n); pintaLista(); pinta(); } } }, 'Renombrar'),
+          h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Descargar ' + p.nombre, ayuda: 'Descargar el archivo, para otro ordenador o para Áleran', onclick: () => descargarPreset(p.nombre, p.params) }, icon('download')),
+          h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Borrar ' + p.nombre, ayuda: 'Borrar este preset', onclick: async () => { if (await borrarPreset(p.id)) { pintaLista(); pinta(); } } }, icon('trash'))));
+      }
+    }
+    const guardar = (sobre, nombre) => { const n = guardarPresetComo(nombre, sobre); if (!n) { aviso.innerHTML = '<span style="color:var(--amber)">' + SIN_SITIO + '</span>'; return; } m.close(); toast('«' + escapar(n) + '» guardado. Se cargará al abrir EpicStudio.', 'ok', 4000); };
+    ok.addEventListener('click', () => { const n = inp.value.trim(), e = igual(); if (n) guardar(e ? e.id : null, e ? e.nombre : n); });
+    renombra.addEventListener('click', () => { const n = inp.value.trim(); if (n && mio) guardar(mio.id, n); });
+    inp.addEventListener('input', pinta); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok.click(); } });
+    pinta(); pintaLista();
+    const m = modal({ title: 'Guardar ajustes', icon: 'save', body: h('div', { class: 'stack' },
+      h('div', { class: 'field' }, h('label', null, 'Nombre'), inp), aviso,
+      h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Cancelar'), renombra, ok),
+      h('div', { class: 'caps' }, 'Mis presets'), lista) });
+    setTimeout(() => { inp.focus(); inp.select(); }, 40);
+  }
+  // sobre: id del preset que se sobrescribe (null = nuevo). Devuelve el nombre, o null si el navegador no pudo guardar (no cambia nada)
+  function guardarPresetComo(nombre, sobre) {
+    const p = clone(efectivos()); delete p.bypass; delete p._delante;
+    const mis = misPresets(), i = sobre ? mis.findIndex((x) => x.id === sobre) : -1, antes = lsGet(LS_MIS, []);
+    const id = i >= 0 ? mis[i].id : 'mio-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    nombre = nombreLibre(String(nombre).trim().slice(0, 60), mis, id);
+    const nuevo = { id, nombre, descripcion: 'Preset guardado por ti el ' + new Date().toLocaleDateString('es-ES') + '.', origen: 'mio', delante: delanteDe(presetPorId(S.presetId)), params: p };
+    if (i >= 0) mis[i] = nuevo; else mis.push(nuevo);
+    if (!lsSet(LS_MIS, mis)) return null;
+    const viejo = { params: S.params, macros: S.macros, presetId: S.presetId, modificado: S.modificado };
+    if (S.modo === 'sencillo') { const by = S.params.bypass; S.params = clone(p); S.params.bypass = by; S.macros = Object.assign({}, MACROS0); } // los «ajustes a tu gusto» ya van dentro
+    S.presetId = id; S.modificado = false;
+    if (!guardarEstadoAhora()) { Object.assign(S, viejo); lsSet(LS_MIS, antes); refresh(); return null; }
+    actualizarPresetUI(); refresh(); push();
+    return nombre;
+  }
+  function renombrarPreset(id, nombre) {
+    const mis = misPresets(), p = mis.find((x) => x.id === id); nombre = String(nombre).trim().slice(0, 60); if (!p || !nombre) return;
+    const n = nombreLibre(nombre, mis, id); p.nombre = n;
+    if (!lsSet(LS_MIS, mis)) { toast(SIN_SITIO, 'warn', 7000); return; }
+    actualizarPresetUI(); toast(n === nombre ? 'Ahora se llama <b>' + escapar(n) + '</b>.' : 'Ya había uno con ese nombre: se llama <b>' + escapar(n) + '</b>.', 'ok');
+  }
+  async function borrarPreset(id) {
+    const p = misPresets().find((x) => x.id === id); if (!p) return false;
+    if (!await UI.confirmar({ title: 'Borrar el preset', texto: '¿Borrar «' + p.nombre + '»? No se puede deshacer. Lo que suena ahora no cambia.', ok: 'Borrar' })) return false;
+    if (!lsSet(LS_MIS, misPresets().filter((x) => x.id !== id))) { toast(SIN_SITIO, 'warn', 7000); return false; }
+    actualizarPresetUI(); return true;
   }
   function descargarPreset(nombre, p) {
     const blob = new Blob([JSON.stringify({ app: 'EpicStudio Lite', version: 1, nombre, params: p }, null, 2)], { type: 'application/json' });
@@ -1425,8 +1489,10 @@
   function recibirPreset(nombre, params) {
     const p = sinPersonales(D.prepararParams(sanear(params)));
     const mis = misPresets(); const id = 'mio-' + Date.now().toString(36);
-    mis.push({ id, nombre: String(nombre).slice(0, 60), descripcion: 'Preset recibido el ' + new Date().toLocaleDateString('es-ES') + '.', origen: 'mio', params: p });
-    lsSet(LS_MIS, mis); actualizarPresetUI();
+    nombre = nombreLibre(String(nombre).trim().slice(0, 60) || 'Preset recibido', mis);
+    mis.push({ id, nombre, descripcion: 'Preset recibido el ' + new Date().toLocaleDateString('es-ES') + '.', origen: 'mio', params: p });
+    if (!lsSet(LS_MIS, mis)) { toast(SIN_SITIO, 'warn', 7000); return; }
+    actualizarPresetUI();
     elegirPreset(id); // se aplica como un estilo más: respeta tu nivel y tu mezcla automática
     toast('Preset «' + escapar(nombre) + '» añadido a Mis presets.', 'ok');
   }
@@ -1472,55 +1538,55 @@
     const nombre = h('input', { class: 'input', value: (Exportar.limpiarNombre(S.baseNombre || 'Mi canción') || 'Mi canción') + ' - ' + ((presetPorId(S.presetId) || {}).nombre || 'mezcla') });
     const prog = h('div', { class: 'f' }), progTxt = h('div', { class: 'dim', style: { fontSize: '12px' } }), res = h('div', { class: 'report' });
     const go = h('button', { class: 'btn primary lg' }, icon('download'), 'Exportar');
+    let enMarcha = false, parar = false;
+    const cerrarBtn = h('button', { class: 'btn', onclick: () => { if (!enMarcha) { m.close(); return; } parar = true; cerrarBtn.disabled = true; progTxt.textContent = 'Cancelando…'; RenderVox.cancelar(); } }, 'Cerrar');
     const body = h('div', { class: 'stack' },
       h('div', { class: 'field' }, h('label', null, 'Qué exportar'), que.el),
       h('div', { class: 'field' }, h('label', null, 'Formato'), forma.el),
       h('div', { class: 'field' }, h('label', null, 'Volumen final (solo mezcla completa)'), obj.el),
       h('div', { class: 'field' }, h('label', null, 'Nombre del archivo'), nombre),
       h('div', { class: 'progress' }, prog), progTxt, res,
-      h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Cerrar'), go));
-    const m = modal({ title: 'Exportar', sub: 'Se calcula aquí, en tu navegador: no se sube nada a internet.', icon: 'download', body });
+      h('div', { class: 'foot' }, cerrarBtn, go));
+    const m = modal({ title: 'Exportar', sub: 'Se calcula aquí, en tu navegador: no se sube nada a internet.', icon: 'download', body, puedeCerrar: () => !enMarcha });
     go.addEventListener('click', async () => {
       S.que = que.get(); S.formato = forma.get(); S.objetivo = obj.get() === 'none' ? null : +obj.get(); sincObjetivo(); guardarEstado();
-      go.disabled = true; res.innerHTML = '';
-      const was = motor.playing; if (was) motor.stop();
+      if (enMarcha) return;
+      go.disabled = true; res.innerHTML = ''; enMarcha = true; parar = false; cerrarBtn.textContent = 'Cancelar'; prog.style.width = '0%';
+      const was = motor.playing; if (was) motor.stop(); const t0 = performance.now(); let tope = 0;
       try {
-        const out = await exportar({ que: S.que, formato: S.formato, objetivo: S.objetivo, nombre: Exportar.limpiarNombre(nombre.value) || 'EpicStudio', onProgress: (f, txt) => { prog.style.width = Math.round(f * 100) + '%'; if (txt) progTxt.textContent = txt; } });
-        prog.style.width = '100%'; progTxt.textContent = 'Listo. El archivo se ha descargado.';
+        const out = await exportar({ que: S.que, formato: S.formato, objetivo: S.objetivo, nombre: Exportar.limpiarNombre(nombre.value) || 'EpicStudio', cancelada: () => parar, onProgress: (f, txt) => { tope = Math.max(tope, f); prog.style.width = Math.round(tope * 100) + '%'; if (txt && !parar) progTxt.textContent = txt; } }); // la barra nunca retrocede
+        prog.style.width = '100%'; progTxt.textContent = 'Listo en ' + num((performance.now() - t0) / 1000) + ' s. El archivo se ha descargado.';
         res.innerHTML = out.html; expRes.innerHTML = out.html;
         actualizarPasos(true);
-      } catch (e) { console.error(e); progTxt.textContent = ''; res.innerHTML = '<span style="color:var(--accent)">No se pudo exportar: ' + escapar(e.message || String(e)) + '</span>'; }
-      finally { go.disabled = false; }
+      } catch (e) {
+        prog.style.width = '0%';
+        if (e && e.name === 'Cancelado') progTxt.textContent = 'Exportación cancelada.';
+        else { console.error(e); progTxt.textContent = ''; res.innerHTML = '<span style="color:var(--accent)">No se pudo exportar: ' + escapar(e.message || String(e)) + '</span>'; }
+      }
+      finally { enMarcha = false; go.disabled = cerrarBtn.disabled = false; cerrarBtn.textContent = 'Cerrar'; }
     });
   }
   async function exportar(o) {
-    const sr = motor.sr; let chans, info = '', p = efectivos(); delete p._delante; p.bypass = false;
+    const sr = motor.sr; let chans, rend = null, info = '', p = efectivos(); delete p._delante; p.bypass = false;
     if (o.que !== 'voz' && o.que !== 'seca') { p.voz.solo = false; p.voz.mute = false; p.base.mute = false; }
     if (o.que !== 'seca' && S.params.afinador.on) { o.onProgress(0.01, 'Afinando tu voz…'); await afinadoListo(); }
     if (o.que === 'seca') { if (!motor.toma) throw new Error('No hay voz grabada.'); chans = motor.vozSeca(); }
-    else if (o.que === 'voz') { if (!motor.toma) throw new Error('No hay voz grabada.'); o.onProgress(0.05, 'Procesando tu voz…'); chans = await motor.render({ params: p, modo: 'voz', onProgress: (f) => o.onProgress(f * 0.85) }); }
     else {
-      const pasos = o.objetivo === null ? 1 : 3;
-      for (let it = 0; it < pasos; it++) {
-        o.onProgress(0.02, it === 0 ? 'Mezclando…' : 'Ajustando el volumen final (pasada ' + (it + 1) + ')…');
-        chans = await motor.render({ params: p, modo: 'mezcla', onProgress: (f) => o.onProgress((it + f) / pasos * 0.85) });
-        if (o.objetivo === null) break;
-        const I = D.analyzeLoudness(chans, sr).integrado; if (!isFinite(I)) break;
-        const d = o.objetivo - I; if (Math.abs(d) < 0.25) break;
-        const ng = D.clamp(p.master.ganancia + d, -24, 24); if (ng === p.master.ganancia) break; p.master.ganancia = ng;
-        if (!p.master.on) { p.master.on = true; info += 'Se ha encendido el limitador para llegar al volumen final. '; }
-      }
+      const voz = o.que === 'voz'; if (voz && !motor.toma) throw new Error('No hay voz grabada.');
+      const mp3 = o.formato.startsWith('mp3') ? 0.8 : 0.95; // lo que ocupa la mezcla en la barra (el resto, guardar el archivo)
+      rend = await motor.renderTodo({ params: p, modo: voz ? 'voz' : 'mezcla', objetivo: voz ? null : o.objetivo, picoReal: true, onProgress: (f, txt) => o.onProgress(f * mp3, txt) });
+      chans = rend.chans; if (rend.encendido) info += 'Se ha encendido el limitador para llegar al volumen final. ';
     }
-    o.onProgress(0.88, 'Midiendo…');
-    const a = D.analyzeLoudness(chans, sr);
-    o.onProgress(0.9, 'Guardando el archivo…');
+    if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
+    const a = rend && rend.truePeak !== undefined ? rend : D.analyzeLoudness(chans, sr); // el rápido ya trae la medida
     let blob, ext;
     if (o.formato.startsWith('mp3')) {
       let mc = chans, msr = sr;
-      if (sr > 48000) { o.onProgress(0.9, 'Pasando a 48 kHz para el MP3…'); mc = await motor.remuestrear(chans, sr, 48000); msr = 48000; }
-      blob = await Exportar.mp3(mc, msr, +o.formato.split('-')[1], (f) => o.onProgress(0.9 + f * 0.1, 'Codificando MP3…')); ext = 'mp3';
+      if (sr > 48000) { o.onProgress(0.8, 'Pasando a 48 kHz para el MP3…'); mc = await motor.remuestrear(chans, sr, 48000); msr = 48000; }
+      blob = await Exportar.mp3(mc, msr, +o.formato.split('-')[1], (f) => o.onProgress(0.8 + f * 0.2, 'Creando el MP3…')); ext = 'mp3';
     }
     else { blob = Exportar.wav(chans, sr, o.formato === 'wav16' ? 16 : 24); ext = 'wav'; }
+    if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
     const sufijo = o.que === 'voz' ? ' (voz)' : o.que === 'seca' ? ' (voz sin efectos)' : '';
     Exportar.descargar(blob, o.nombre + sufijo + '.' + ext);
     const mb = (blob.size / 1048576).toFixed(1).replace('.', ',');

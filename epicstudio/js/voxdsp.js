@@ -1164,10 +1164,8 @@ function voxdspModule() {
       this.aRel = coefFor(this.relMs / 1000, fs);
       this.aSlow = coefFor(1.0, fs);
     }
-    // procesa en sitio l[i], r[i] — devuelve en out[0], out[1]
-    process(l, r, out) {
-      const on = this.p.on;
-      l *= this.inG; r *= this.inG;
+    // paso 1: pico real de esta muestra (es proporcional a la ganancia de entrada: al exportar se calcula una sola vez)
+    pico(l, r) {
       const ol = this.upL.process(l), or = this.upR.process(r);
       let pk = 0;
       for (let k = 0; k < OS; k++) { const a = Math.abs(ol[k]); if (a > pk) pk = a; const b = Math.abs(or[k]); if (b > pk) pk = b; }
@@ -1175,6 +1173,11 @@ function voxdspModule() {
       const pl = Math.abs(this.dL.read(this.tpDelay - 1)), pr = Math.abs(this.dR.read(this.tpDelay - 1));
       this.dL.write(l); this.dR.write(r);
       if (pl > pk) pk = pl; if (pr > pk) pk = pr;
+      return pk;
+    }
+    // paso 2: ganancia del limitador para ese pico
+    ganancia(pk) {
+      const on = this.p.on;
       const req = on && pk > this.ceil ? this.ceil / pk : 1;
       // mínimo deslizante
       const n = this.n++;
@@ -1194,6 +1197,12 @@ function voxdspModule() {
       this.bsum += this.r - this.box[this.bp]; this.box[this.bp] = this.r; this.bp = (this.bp + 1) % this.W;
       if (this.bp === 0) { let s = 0; for (let k = 0; k < this.W; k++) s += this.box[k]; this.bsum = s; } // sin deriva numérica
       const g = Math.min(1, this.bsum / this.W);
+      return g;
+    }
+    // procesa l, r — devuelve en out[0], out[1]
+    process(l, r, out) {
+      l *= this.inG; r *= this.inG;
+      const g = this.ganancia(this.pico(l, r));
       const gdb = linToDb(g); if (gdb < this.grMin) this.grMin = gdb;
       // retardo del audio = anticipación + retardo del detector: la ganancia llega exacta al pico
       out[0] = this.dL.read(this.latency) * g; out[1] = this.dR.read(this.latency) * g;
@@ -1922,35 +1931,36 @@ function voxdspModule() {
     }
     tomarPkCoros() { const v = linToDb(this.coro.pk); this.coro.pk = 0; return v; }
     tomarCin() { const r = { c1: linToDb(this.pkC1 || 0), c2: linToDb(this.pkC2 || 0) }; this.pkC1 = this.pkC2 = 0; return r; }
+    // la cadena de la voz hasta antes del rider (x ya con la ganancia de entrada)
+    cadenaVoz(x) {
+      // las dos rutas se alimentan siempre: al cambiar Bypass no suena lo que quedaba guardado
+      this.rawD.write(x); const vSeca = this.rawD.read(this.vLat);
+      let v = this.gate.process(this.cor.process(x));
+      v = this.rz.process(v);
+      v = this.eq.process(v);
+      v = this.ar.process(v);
+      if (!this.dsAfter) v = this.ds.process(v);
+      { const a1 = v < 0 ? -v : v; if (a1 > this.pkC1) this.pkC1 = a1; } // nivel que entra a cada compresor (gráfica en directo)
+      v = this.c1.process(v);
+      { const a2 = v < 0 ? -v : v; if (a2 > this.pkC2) this.pkC2 = a2; }
+      v = this.c2.process(v);
+      if (this.dsAfter) v = this.ds.process(v);
+      v = this.sat.process(v);
+      v = this.sv.process(v);
+      return this.bypass ? vSeca : v; // Bypass: sin efectos, con el mismo retardo para comparar
+    }
     // vin: Float32Array|null (voz mono), bl/br: base, ol/or: salida, ov: voz procesada (opcional, análisis)
-    process(vin, bl, br, ol, or, n, ov, cl, cr) {
+    // vHecha (solo al exportar): la voz ya pasada por cadenaVoz. sinLimitador (solo al exportar): sale la suma de antes del limitador
+    process(vin, bl, br, ol, or, n, ov, cl, cr, vHecha, sinLimitador) {
       const sm = this.sm, a = this.aSm, b1 = 1 - a;
       const t2 = this.tmp2, td = this.tmpD, tr = this.tmpR, tl = this.tmpL;
       let pkV = 0, pkB = 0, pkL = 0, pkR = 0, pkIn = 0;
       for (let i = 0; i < n; i++) {
         this.dn = -this.dn;
-        const raw = vin ? vin[i] : 0;
-        let x = raw * this.inG + this.dn;
-        const ain = Math.abs(x); if (ain > pkIn) pkIn = ain;
         // ── voz ──
         let v;
-        // las dos rutas se alimentan siempre: al cambiar Bypass no suena lo que quedaba guardado
-        this.rawD.write(x); const vSeca = this.rawD.read(this.vLat);
-        {
-          v = this.gate.process(this.cor.process(x));
-          v = this.rz.process(v);
-          v = this.eq.process(v);
-          v = this.ar.process(v);
-          if (!this.dsAfter) v = this.ds.process(v);
-          { const a1 = v < 0 ? -v : v; if (a1 > this.pkC1) this.pkC1 = a1; } // nivel que entra a cada compresor (gráfica en directo)
-          v = this.c1.process(v);
-          { const a2 = v < 0 ? -v : v; if (a2 > this.pkC2) this.pkC2 = a2; }
-          v = this.c2.process(v);
-          if (this.dsAfter) v = this.ds.process(v);
-          v = this.sat.process(v);
-          v = this.sv.process(v);
-        }
-        if (this.bypass) v = vSeca; // sin efectos, con el mismo retardo para comparar
+        if (vHecha) v = vHecha[i];
+        else { const x = (vin ? vin[i] : 0) * this.inG + this.dn; const ain = Math.abs(x); if (ain > pkIn) pkIn = ain; v = this.cadenaVoz(x); }
         // base retrasada para que coincida con la voz
         let bL0 = (bl ? bl[i] : 0) + this.dn, bR0 = (br ? br[i] : bL0) + this.dn;
         if (this.pista.on || this.pista.w > 0) { this.pista.process(bL0, bR0, this.tmpP); bL0 = this.tmpP[0]; bR0 = this.tmpP[1]; } // EQ y pegamento de la pista
@@ -1991,6 +2001,7 @@ function voxdspModule() {
         }
         if (av > pkV) pkV = av;
         const abl = Math.max(Math.abs(bL), Math.abs(bR)); if (abl > pkB) pkB = abl;
+        if (sinLimitador) { ol[i] = vL + bL; or[i] = vR + bR; continue; }
         // bus final
         this.lim.process(vL + bL, vR + bR, tl);
         ol[i] = tl[0]; or[i] = tl[1];
@@ -2012,7 +2023,69 @@ function voxdspModule() {
     }
   }
 
+  // ───────────────────────── exportar por partes (1/12) ─────────────────────────
+  // La mezcla entera se calcula UNA vez sin el limitador y el volumen final se ajusta repitiendo solo el limitador. La cadena de la voz
+  // se reparte en trozos (uno por núcleo): cada trozo empieza MARGEN_VOZ antes. Con voz real y 10 s la diferencia queda por debajo
+  // de −110 dB de la voz (con 2 s, −32). El rider recuerda toda la canción y no se puede repartir: va en la mezcla.
+  const MARGEN_VOZ = 12;
+  // los módulos que trabajan por bloques (Suavizador, detector de nota y ganancias cada 32) tienen que caer en el mismo paso
+  function pasoTrozo(fs) {
+    const mcd = (a, b) => (b ? mcd(b, a % b) : a), mcm = (a, b) => a / mcd(a, b) * b;
+    const ar = new Armonicos(fs), sv = new Suavizador(fs); return mcm(mcm(ar.D * ar.hopN, sv.H), 32);
+  }
+  // x: voz en bruto (empieza `previas` muestras antes del trozo) → voz procesada del trozo
+  function trozoVoz(x, previas, fs, params, avisar) {
+    const e = new VoxEngine(fs); e.setParams(params);
+    const n = x.length - previas, out = new Float32Array(n), paso = Math.round(fs * 2);
+    for (let i = 0; i < x.length; i++) {
+      e.dn = -e.dn; const v = e.cadenaVoz(x[i] * e.inG + e.dn);
+      if (i >= previas) out[i - previas] = v;
+      if (avisar && i % paso === 0) avisar(i / x.length);
+    }
+    return out;
+  }
+  // todo lo demás (rider, base, hueco, coros, doblador, eco y reverb) hasta antes del limitador
+  function premezcla(v, bl, br, cl, cr, fs, params, avisar) {
+    const e = new VoxEngine(fs); e.setParams(params);
+    const n = v.length, L = new Float32Array(n), R = new Float32Array(n), B = 8192; let k = 0;
+    for (let i = 0; i < n; i += B) {
+      const m = Math.min(B, n - i), s = (a) => (a ? a.subarray(i, i + m) : null);
+      e.process(null, s(bl), s(br), L.subarray(i, i + m), R.subarray(i, i + m), m, null, s(cl), s(cr), v.subarray(i, i + m), true);
+      if (avisar && (k++ & 7) === 0) avisar(i / n);
+    }
+    return [L, R];
+  }
+  // picos reales del limitador con ganancia 0 dB; L y R empiezan `previas` muestras antes (basta con 256: es un filtro corto)
+  function picosLimitador(L, R, previas, fs) {
+    const lim = new Limiter(fs), out = new Float32Array(L.length - previas);
+    for (let i = 0; i < L.length; i++) { const p = lim.pico(L[i], R[i]); if (i >= previas) out[i - previas] = p; }
+    return out;
+  }
+  // el limitador con los picos ya calculados (mismo resultado que Limiter.process)
+  function limitarCon(L, R, picos, fs, master) {
+    const lim = new Limiter(fs); lim.set(master);
+    const n = L.length, lat = lim.latency, g0 = lim.inG, oL = new Float32Array(n), oR = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const g = lim.ganancia(picos[i] * g0) * g0; if (i >= lat) { oL[i] = L[i - lat] * g; oR[i] = R[i - lat] * g; } }
+    return [oL, oR];
+  }
+  // ajusta la ganancia hasta llegar al volumen final (objetivo null = tal cual) y devuelve la mezcla terminada, sin la latencia
+  function masterizar(L, R, picos, fs, master, objetivo, lat, avisar) {
+    const m = Object.assign({}, master); let out, I = NaN, encendido = false;
+    const medir = () => { const lm = new LufsMeter(fs, 2); const a = out[0], b = out[1]; for (let i = lat; i < a.length; i++) lm.push(a[i], b[i]); return lm; };
+    let lm;
+    for (let it = 0; it < 6; it++) {
+      out = limitarCon(L, R, picos, fs, m); lm = medir(); I = lm.integrated();
+      if (avisar) avisar(it / 6);
+      if (objetivo === null || objetivo === undefined || !isFinite(I)) break;
+      const d = objetivo - I; if (Math.abs(d) < 0.1) break;
+      const ng = clamp(num0(m.ganancia, 0) + d, -24, 24); if (ng === m.ganancia || it === 5) break;
+      m.ganancia = ng; if (!m.on) { m.on = true; encendido = true; }
+    }
+    return { chans: [out[0].slice(lat), out[1].slice(lat)], master: m, encendido, integrado: I, lra: lm.range(), maxMomentaneo: lm.maxMomentary, maxCorto: lm.maxShort };
+  }
+
   const api = {
+    MARGEN_VOZ, pasoTrozo, trozoVoz, premezcla, picosLimitador, limitarCon, masterizar,
     dbToLin, linToDb, clamp, design, biquadMag, Biquad, butterworthStages, bandStages, eqResponseDb, DelayLine,
     Upsampler4, Downsampler4, OS_H, kWeighting, LufsMeter, truePeak, analyzeLoudness, gainComputer, compStatic, compTransfer, FET_TABLE,
     Compressor, Gate, Corrector, CoroBus, PistaEQ, Realce, FFT, Suavizador, Armonicos, NOTAS, notaHz, ESCALAS, analizarAfinacion, referenciaAfinacion, centrosAfinacion, referenciaVoz, planAfinacion, curvaAfinacion, afinarVoz, Equalizer, DeEsser, Saturator, Doubler, StereoDelay, PlateReverb, FdnReverb, Reverb, Limiter, Rider,
