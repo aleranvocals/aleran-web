@@ -53,6 +53,7 @@ function micSource(ctx, stream) {
 
   const LS_LAT = 'voxlite.latencia';
   const leerLat = () => { try { return JSON.parse(localStorage.getItem(LS_LAT) || '{}'); } catch (e) { return {}; } };
+  const num = (v, a, b, d) => (typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
   const guardarLat = (o) => { try { localStorage.setItem(LS_LAT, JSON.stringify(o)); } catch (e) { /* sin almacenamiento */ } };
 
   class Motor {
@@ -71,6 +72,7 @@ function micSource(ctx, stream) {
       this.latInfo = { auto: 0, calibrada: null, ajuste: 0 };
       const l = leerLat(); if (typeof l.calibrada === 'number') this.latInfo.calibrada = l.calibrada; if (typeof l.ajuste === 'number') this.latInfo.ajuste = l.ajuste; if (typeof l.calSalida === 'number') this.latInfo.calSalida = l.calSalida;
       this.inputDevice = l.inputDevice || '';
+      this.mon = null; this._monT = 0; this.monAj = { vol: num(l.monVol, -30, 12, 0), reverb: num(l.monReverb, 0, 100, 25), estable: l.monEstable === true, salida: num(l.monSalida, 0, 2, 0) }; this.onMon = null;
       this.proc = Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }, l.proc || {});
     }
 
@@ -94,6 +96,7 @@ function micSource(ctx, stream) {
         };
         this.ctx.onstatechange = () => { if (this.onState) this.onState(this.ctx.state); };
       })();
+      this.ready.catch(() => { const c = this.ctx; this.ready = this.ctx = this.node = null; if (c) c.close().catch(() => {}); }); // para poder reintentarlo
       return this.ready;
     }
     async resume() { await this.init(); if (this.ctx.state !== 'running') await this.ctx.resume(); }
@@ -159,7 +162,7 @@ function micSource(ctx, stream) {
       return { s, g, pn };
     }
     // volumen y panorama de los coros mientras suena (sin cortar)
-    mezclaCoros() { this.coros.forEach((c, i) => { const r = this.srcC[i]; if (!r) return; r.g.gain.setTargetAtTime(D.dbToLin(c.vol || 0), this.ctx.currentTime, 0.02); if (r.pn) r.pn.pan.setTargetAtTime(D.clamp((c.pan || 0) / 100, -1, 1), this.ctx.currentTime, 0.02); }); }
+    mezclaCoros() { if (this.rec) return; this.coros.forEach((c, i) => { const r = this.srcC[i]; if (!r) return; r.g.gain.setTargetAtTime(D.dbToLin(c.vol || 0), this.ctx.currentTime, 0.02); if (r.pn) r.pn.pan.setTargetAtTime(D.clamp((c.pan || 0) / 100, -1, 1), this.ctx.currentTime, 0.02); }); }
     _stopSources() {
       for (const s of [this.srcB, this.srcV, ...this.srcC.map((r) => r.s)]) if (s) { try { s.stop(); } catch (e) { /* ya parado */ } s.disconnect(); }
       for (const r of this.srcC) { r.g.disconnect(); if (r.pn) r.pn.disconnect(); }
@@ -197,9 +200,10 @@ function micSource(ctx, stream) {
       if (!out) out = 0.02;
       let inp = 0; try { inp = (track.getSettings && track.getSettings().latency) || 0; } catch (e) { inp = 0; }
       if (!inp) inp = 0.01;
-      this.latInfo.auto = out + inp;
+      this.latInfo.auto = out + inp; this.latInfo.entrada = inp;
     }
-    guardarAjustes() { guardarLat({ calibrada: this.latInfo.calibrada, calSalida: this.latInfo.calSalida, ajuste: this.latInfo.ajuste, inputDevice: this.inputDevice, proc: this.proc }); }
+    guardarAjustes() { guardarLat({ calibrada: this.latInfo.calibrada, calSalida: this.latInfo.calSalida, ajuste: this.latInfo.ajuste, inputDevice: this.inputDevice, proc: this.proc, monVol: this.monAj.vol, monReverb: this.monAj.reverb, monEstable: this.monAj.estable, monSalida: this.monAj.salida }); }
+    _claveMicro() { return JSON.stringify([this.inputDevice, this.proc]); }
 
     async listarEntradas() {
       try { const d = await navigator.mediaDevices.enumerateDevices(); return d.filter((x) => x.kind === 'audioinput'); } catch (e) { return []; }
@@ -207,6 +211,8 @@ function micSource(ctx, stream) {
     async abrirMicro() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('El navegador no deja usar el micrófono aquí. La página debe abrirse con https:// (o desde tu ordenador).');
       await this.resume();
+      // si la escucha directa ya tiene este micro abierto, se comparte (en el iPhone, abrirlo dos veces corta el primero)
+      if (this.mon && this.mon.clave === this._claveMicro() && this.mon.stream.getAudioTracks()[0].readyState === 'live') { const st = this.mon.stream.clone(); this._estimar(st.getAudioTracks()[0]); return st; } // la latencia se estima siempre de nuevo
       const c = { echoCancellation: this.proc.echoCancellation, noiseSuppression: this.proc.noiseSuppression, autoGainControl: this.proc.autoGainControl, latency: 0 };
       if (this.inputDevice) c.deviceId = { exact: this.inputDevice };
       let stream;
@@ -230,6 +236,83 @@ function micSource(ctx, stream) {
       return () => { on = false; src.disconnect(); };
     }
 
+    // ── escucha directa: micro → salida por el camino más corto (no pasa por la cadena de efectos ni cambia lo que se graba) ──
+    // Usa su propio AudioContext con el búfer más pequeño que dé el equipo. El principal no cambia: ni la reproducción ni la compensación de las tomas.
+    async encenderMonitor(stream) {
+      this.apagarMonitor(); const turno = ++this._monT;
+      // se crea ya, dentro del toque del usuario (después de una espera, el navegador podría no dejarlo sonar)
+      let propio = null; if (!this.monAj.estable) try { propio = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 0 }); propio.resume().catch(() => {}); } catch (e) { propio = null; }
+      const cerrar = () => { if (propio) propio.close().catch(() => {}); propio = null; };
+      let st = null;
+      const fuera = () => { if (st) st.getTracks().forEach((t) => t.stop()); cerrar(); };
+      const clave = this._claveMicro(); let src = null;
+      try {
+        await this.resume(); st = stream ? stream.clone() : await this.abrirMicro();
+        for (let i = 0; i < 20 && propio && propio.state !== 'running'; i++) await new Promise((r) => setTimeout(r, 50));
+        if (turno !== this._monT) { fuera(); return false; } // lo apagaron mientras se abría
+        if (propio && propio.state !== 'running') cerrar();
+        if (propio) try { src = micSource(propio, st); } catch (e) { cerrar(); } // si el equipo no deja, se usa el motor principal
+        if (!src) src = micSource(this.ctx, st);
+      } catch (e) { fuera(); throw e; }
+      const ctx = propio || this.ctx, sr = ctx.sampleRate;
+      const G = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+      const mono = G(1); mono.channelCount = 1; mono.channelCountMode = 'explicit';
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
+      const conv = ctx.createConvolver(), ir = ctx.createBuffer(2, Math.round(sr * 1.3), sr);
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; lp += 0.45 * ((Math.random() * 2 - 1) - lp); d[i] = t < 0.012 ? 0 : lp * Math.exp(-t * 4.6); } }
+      conv.buffer = ir;
+      const rev = G(0), vol = G(0), fade = G(0), sh = ctx.createWaveShaper(), cv = new Float32Array(2049);
+      for (let i = 0; i < cv.length; i++) { const x = i / 1024 - 1, a = Math.abs(x); cv[i] = Math.sign(x) * (a < 0.5 ? a : 0.5 + 0.3 * Math.tanh((a - 0.5) / 0.3)); } // techo suave sin retraso: protege el oído
+      sh.curve = cv;
+      const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0;
+      const sal = ctx.createAnalyser(); sal.fftSize = 4096; sal.smoothingTimeConstant = 0; sh.connect(sal);
+      src.connect(mono); mono.connect(hp); hp.connect(an); hp.connect(vol); hp.connect(conv); conv.connect(rev); rev.connect(vol); vol.connect(sh); sh.connect(fade); fade.connect(ctx.destination);
+      const m = this.mon = { ctx, propio: !!propio, stream: st, clave, nodos: [src, mono, hp, conv, rev, vol, sh, fade, an, sal], rev, vol, fade, callado: false };
+      st.getAudioTracks()[0].addEventListener('ended', () => { if (this.mon === m) { this.apagarMonitor(); if (this.onMon) this.onMon('micro'); } });
+      // acople: lo que SALE es fuerte y casi una sola frecuencia quieta durante 1 s (o esa frecuencia recortada: solo armónicos impares).
+      // Una voz lleva armónicos pares, así que no lo apaga aunque sea muy fuerte
+      const x = new Float32Array(an.fftSize), y = new Float32Array(sal.fftSize), f = new Float32Array(sal.frequencyBinCount); let pita = 0, k0 = -9;
+      m.timer = setInterval(() => {
+        an.getFloatTimeDomainData(x); let e = 0, pk = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; }
+        m.pico = pk; sal.getFloatTimeDomainData(y); for (let i = 0; i < y.length; i++) e += y[i] * y[i];
+        if (Math.sqrt(e / y.length) < 0.22 || m.callado) { pita = 0; return; }
+        sal.getFloatFrequencyData(f); let tot = 0, k = 0; for (let i = 0; i < f.length; i++) { const p = Math.pow(10, f[i] / 10); tot += p; if (f[i] > f[k]) k = i; }
+        const banda = (c) => { let z = 0; for (let i = Math.max(0, c - 3); i <= Math.min(f.length - 1, c + 3); i++) z += Math.pow(10, f[i] / 10); return z; };
+        const f1 = banda(k); let imp = f1; for (let n = 3; n <= 15 && k * n < f.length; n += 2) imp += banda(k * n);
+        pita = f1 > 0.74 * tot && imp > 0.93 * tot && (pita === 0 || Math.abs(k - k0) <= 1) ? pita + 1 : 0; k0 = k;
+        if (pita >= 12 && this.mon === m) { this.apagarMonitor(); if (this.onMon) this.onMon('acople'); }
+      }, 80);
+      m.revisa = () => { // el sistema puede cortar el audio (una llamada en el iPhone): se reanuda o se avisa; nunca queda encendido sin sonar
+        if (this.mon !== m || ctx.state === 'running' || document.hidden) return; ctx.resume().catch(() => {});
+        setTimeout(() => { if (this.mon === m && ctx.state !== 'running' && !document.hidden) { this.apagarMonitor(); if (this.onMon) this.onMon('parado'); } }, 1500);
+      };
+      if (propio) propio.onstatechange = m.revisa;
+      this.ajustarMonitor(); fade.gain.setValueAtTime(0, ctx.currentTime); fade.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.15);
+      if (this.onMon) this.onMon('on');
+      return true;
+    }
+    ajustarMonitor(o) {
+      if (o) Object.assign(this.monAj, o); const m = this.mon; if (!m) return; const t = m.ctx.currentTime;
+      m.vol.gain.setTargetAtTime(D.dbToLin(this.monAj.vol), t, 0.02); m.rev.gain.setTargetAtTime(Math.pow(this.monAj.reverb / 100, 1.5) * 1.6, t, 0.02);
+    }
+    // lo calla un momento (calibrar, o grabar oyéndose de otra forma) sin cerrar el micro
+    callarMonitor(si) { const m = this.mon; if (!m || m.callado === !!si) return; m.callado = !!si; m.fade.gain.cancelScheduledValues(m.ctx.currentTime); m.fade.gain.setTargetAtTime(si ? 0 : 1, m.ctx.currentTime, 0.015); }
+    apagarMonitor() {
+      this._monT++; const m = this.mon; if (!m) return; this.mon = null; clearInterval(m.timer);
+      m.fade.gain.cancelScheduledValues(m.ctx.currentTime); m.fade.gain.setTargetAtTime(0, m.ctx.currentTime, 0.01);
+      setTimeout(() => { for (const n of m.nodos) n.disconnect(); m.stream.getTracks().forEach((t) => t.stop()); if (m.propio) m.ctx.close().catch(() => {}); }, 80);
+      if (this.onMon) this.onMon('off');
+    }
+    // retraso aproximado en segundos (null = aún no se sabe). Con efectos: el motor principal más la cadena. Directa: entrada + su propia salida
+    retrasoEscucha(conEfectos) {
+      const L = this.latInfo, c = this.ctx, suma = (x) => (x ? (x.outputLatency || 0) + (x.baseLatency || 0) : 0);
+      if (conEfectos) return (L.calibrada !== null ? L.calibrada : L.auto || (suma(c) || 0.02) + 0.01) + (this.latencia || 0) / this.sr;
+      if (this.mon && this.mon.ctx.state === 'running') { const x = suma(this.mon.ctx); if (x) this.monAj.salida = x; }
+      const sal = this.monAj.salida; if (!sal) return null;
+      const ent = L.calibrada !== null && typeof L.calSalida === 'number' ? Math.max(0.003, L.calibrada - L.calSalida) : L.entrada || 0.01; // calibrado: se descuenta la salida del motor principal
+      return ent + sal;
+    }
+
     _click(when, acento) {
       // los clics van directos a la salida: se retrasan lo mismo que la cadena para sonar junto a la base
       when += this.latencia / this.ctx.sampleRate;
@@ -241,12 +324,13 @@ function micSource(ctx, stream) {
     }
 
     // ── grabación ──
-    // opts: { desde, compases (cuenta atrás), metronomo, escucharme, stream, gananciaEntrada }
+    // opts: { desde, compases (cuenta atrás), entrada (segundos de canción antes de «desde», con tu voz de antes), metronomo, escucharme (con los efectos), stream, gananciaEntrada }
     async grabar(opts) {
       await this.resume();
       const ctx = this.ctx, sr = ctx.sampleRate;
       this.stop();
       const stream = opts.stream || await this.abrirMicro();
+      this._estimar(stream.getAudioTracks()[0]); // la salida puede haber cambiado con la ventana abierta (Bluetooth)
       const mic = micSource(ctx, stream);
       const recNode = new AudioWorkletNode(ctx, 'vox-recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       const mute = ctx.createGain(); mute.gain.value = 0; recNode.connect(mute); mute.connect(ctx.destination);
@@ -262,8 +346,8 @@ function micSource(ctx, stream) {
       let monitor = null;
       if (opts.escucharme) { monitor = ctx.createGain(); monitor.gain.value = 1; mic.connect(monitor); monitor.connect(this.node, 0, 0); }
       const bpm = this.params.bpm || 120, beat = 60 / bpm;
-      const pre = (opts.compases || 0) * 4 * beat;
-      const desde = Math.max(0, opts.desde || 0);
+      const desde = Math.max(0, opts.desde || 0), entrada = Math.min(desde, Math.max(0, opts.entrada || 0)), pos0 = desde - entrada;
+      const pre = Math.max((opts.compases || 0) * 4 * beat, entrada);
       const T0 = ctx.currentTime + 0.25 + pre;
       this._clicks = [];
       if (opts.compases) for (let k = 1; k <= opts.compases * 4; k++) this._click(T0 - k * beat, (k - 1) % 4 === 3);
@@ -273,11 +357,17 @@ function micSource(ctx, stream) {
         for (let t = primer; t < Math.min(fin, 1200); t += beat) this._click(T0 + t, Math.round((desde + t) / beat) % 4 === 0);
       }
       // la base suena por la cadena (el alumno oye la mezcla), sin su voz anterior
-      if (this.base) { const s = ctx.createBufferSource(); s.buffer = this.base; s.connect(this.node, 0, 1); if (desde < this.base.duration) s.start(T0, desde); this.srcB = s; }
+      if (this.base) { const s = ctx.createBufferSource(); s.buffer = this.base; s.connect(this.node, 0, 1); if (pos0 < this.base.duration) s.start(T0 - entrada, pos0); this.srcB = s; }
       // grabando un coro: también suenan tu voz principal y los coros (por el bus de coros, que pasa por la misma cadena: la latencia no cambia)
-      if (opts.oirVoces) this.srcC = [...(this.toma ? [{ buffer: this.vozBuf(this.toma), inicio: this.toma.inicio, vol: 0, pan: 0 }] : []), ...this.coros].map((c) => this._coroSrc(ctx, this.node, c, desde, T0));
-      this.playing = true; this.t0 = T0; this.p0 = desde; this._tick();
+      if (opts.oirVoces) this.srcC = [...(this.toma ? [{ buffer: this.vozBuf(this.toma), inicio: this.toma.inicio, vol: 0, pan: 0 }] : []), ...this.coros].map((c) => this._coroSrc(ctx, this.node, c, pos0, T0 - entrada));
+      else if (entrada && this.toma) { // la entrada lleva tu voz de antes y se calla justo donde empiezas
+        const t = this.toma, s = ctx.createBufferSource(), g = ctx.createGain(), r = { s, g, pn: null }; s.buffer = this.vozBuf(t); s.connect(g); g.connect(this.node, 0, 0); // por su cadena, como suena siempre
+        if (pos0 < t.inicio) s.start(T0 - entrada + (t.inicio - pos0), 0); else if (pos0 - t.inicio < t.buffer.duration) s.start(T0 - entrada, pos0 - t.inicio);
+        r.g.gain.setValueAtTime(1, T0 - 0.02); r.g.gain.linearRampToValueAtTime(0, T0); try { r.s.stop(T0 + 0.01); } catch (e) { /* ahí no había voz: no llegó a empezar */ } this.srcC = [r];
+      }
+      this.playing = true; this.t0 = T0; this.p0 = desde;
       this.rec = { stream, mic, recNode, mute, monitor, chunks, T0, desde, get first() { return first; }, get total() { return total; }, opts };
+      this._tick(); // después de this.rec: grabando, el bucle no salta
       return this.rec;
     }
 
@@ -309,9 +399,15 @@ function micSource(ctx, stream) {
     // ── calibración: clics por los altavoces → micro, mide la ida y vuelta real ──
     async calibrar(onInfo) {
       await this.resume();
-      const ctx = this.ctx, sr = ctx.sampleRate;
-      this.stop();
+      this.stop(); this.callarMonitor(true);
+      try { return await this._calibrar(onInfo); } finally { this.callarMonitor(false); }
+    }
+    async _calibrar(onInfo) {
       const stream = await this.abrirMicro();
+      try { return await this._medir(stream, onInfo); } finally { stream.getTracks().forEach((t) => t.stop()); }
+    }
+    async _medir(stream, onInfo) {
+      const ctx = this.ctx, sr = ctx.sampleRate;
       const mic = micSource(ctx, stream);
       const recNode = new AudioWorkletNode(ctx, 'vox-recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       const mute = ctx.createGain(); mute.gain.value = 0; recNode.connect(mute); mute.connect(ctx.destination); mic.connect(recNode);
@@ -358,7 +454,7 @@ function micSource(ctx, stream) {
       if (window.RenderVox && typeof Worker !== 'undefined' && !o.clasico) {
         const x = this._entradas(o);
         if (x) try { return await window.RenderVox.mezclar(Object.assign(x, { onProgress: o.onProgress, objetivo: o.objetivo, picoReal: o.picoReal })); }
-        catch (e) { if (e && e.name === 'Cancelado') throw e; console.warn('Exportación rápida no disponible: se usa la normal.', e); }
+        catch (e) { if (e && e.name === 'Cancelado') throw e; if (o.cancelada && o.cancelada()) throw window.RenderVox.cancelado(); console.warn('Exportación rápida no disponible: se usa la normal.', e); }
       }
       let chans, p = JSON.parse(JSON.stringify(o.params)), encendido = false;
       const pasos = o.objetivo === null || o.objetivo === undefined ? 1 : 3;
@@ -426,14 +522,15 @@ function micSource(ctx, stream) {
         if (t.inicio >= t0) s.start(t.inicio - t0); else if (t0 - t.inicio < t.buffer.duration) s.start(0, t0 - t.inicio);
       }
       if (!o.sinCoros) for (const c of this.coros) this._coroSrc(off, node, c, t0, 0, p); // la mezcla automática mide solo la principal
+      let parar = null; const corte = new Promise((_, rej) => { parar = rej; }); corte.catch(() => {});
       // progreso: el render se detiene cada pocos segundos para avisar
       if (o.onProgress && off.suspend) {
         const step = Math.max(2, dur / 25);
         for (let t = step; t < len / sr; t += step) {
-          off.suspend(t).then(() => { o.onProgress(t / (len / sr)); off.resume(); }).catch(() => {});
+          off.suspend(t).then(() => { if (o.cancelada && o.cancelada()) { parar(window.RenderVox.cancelado()); return; } o.onProgress(t / (len / sr)); off.resume(); }).catch(() => {});
         }
       }
-      const out = await off.startRendering();
+      const out = await Promise.race([off.startRendering(), corte]);
       const n = out.length - lat;
       return [out.getChannelData(0).subarray(lat, lat + n), out.getChannelData(1).subarray(lat, lat + n)];
     }

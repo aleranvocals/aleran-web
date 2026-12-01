@@ -29,8 +29,9 @@
   }
 
   // MP3: en un Worker para no congelar la página; si el Worker no se puede crear (archivo local), en la página.
-  function mp3(chans, sr, kbps, onProgress) {
-    return new Promise((resolve, reject) => {
+  function mp3(chans, sr, kbps, onProgress, cancelada) {
+    return new Promise((res0, rej0) => {
+      let vigila = 0; const resolve = (v) => { clearInterval(vigila); res0(v); }, reject = (e) => { clearInterval(vigila); rej0(e); };
       const copia = chans.map((c) => c.slice());
       const payload = { chans: copia, sr, kbps, lame: RAIZ + 'vendor/lame.min.js' };
       let w = null;
@@ -39,6 +40,7 @@
         w = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
       } catch (e) { w = null; }
       if (w) {
+        if (cancelada) vigila = setInterval(() => { if (cancelada()) { w.terminate(); reject(Object.assign(new Error('Exportación cancelada'), { name: 'Cancelado' })); } }, 150);
         w.onmessage = (e) => {
           const d = e.data;
           if (d.p !== undefined && onProgress) onProgress(d.p);

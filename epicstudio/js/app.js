@@ -29,7 +29,7 @@
   const sinMios = (n) => String(n).replace(/(\s*\(m[ií]o\))+\s*$/i, '').trim() || 'Mi sonido';
   function nombreLibre(nombre, lista, menosId) { const hay = (n) => lista.some((p) => p.id !== menosId && p.nombre.toLowerCase() === n.toLowerCase()); if (!hay(nombre)) return nombre; let k = 2; while (hay(nombre + ' ' + k)) k++; return nombre + ' ' + k; }
   (function arreglarNombres() {
-    const l = misPresets(); let cambia = false;
+    const l = misPresets(); let cambia = false; for (const p of l) if (typeof p.nombre !== 'string') { p.nombre = 'Mi sonido'; cambia = true; }
     for (const p of l) { const n = String(p.nombre || 'Mi sonido'); if (n !== p.nombre || /(\(m[ií]o\)\s*){2,}$/i.test(n)) { p.nombre = nombreLibre(sinMios(n) + (/\(m[ií]o\)\s*$/i.test(n) ? ' (mío)' : ''), l, p.id); cambia = true; } }
     if (cambia) lsSet(LS_MIS, l);
   })();
@@ -173,7 +173,7 @@
   function registrarHistorial() {
     const f = foto();
     if (HIST.ultimo === null) HIST.ultimo = f;
-    else if (f !== HIST.ultimo) { HIST.atras.push(HIST.ultimo); if (HIST.atras.length > 100) HIST.atras.shift(); HIST.adelante = []; HIST.ultimo = f; }
+    else if (f !== HIST.ultimo) { HIST.atras.push({ f: HIST.ultimo, e: null }); if (HIST.atras.length > 1000) HIST.atras.shift(); HIST.adelante = []; HIST.ultimo = f; }
     pintarHistorial();
   }
   function aplicarFoto(f) {
@@ -182,11 +182,21 @@
     S.autoExtra = o.autoExtra; S.bpmManual = o.bpmManual; S.objetivo = o.objetivo; S.modificado = o.modificado;
     HIST.ultimo = f; refresh(); sincObjetivo(); push(); pintarHistorial();
   }
-  function deshacer() { clearTimeout(saveT); registrarHistorial(); if (!HIST.atras.length) return; HIST.adelante.push(HIST.ultimo); aplicarFoto(HIST.atras.pop()); toast('Deshecho', 'info', 900); }
-  function rehacer() { clearTimeout(saveT); registrarHistorial(); if (!HIST.adelante.length) return; HIST.atras.push(HIST.ultimo); aplicarFoto(HIST.adelante.pop()); toast('Rehecho', 'info', 900); }
+  // cada paso: f = los ajustes de antes; e = los clips de antes (solo las pistas que cambiaron) o null
+  function pasoHistorial(rehace) {
+    clearTimeout(saveT); registrarHistorial(); // primero: un cambio reciente entra en «Deshacer» y vacía «Rehacer»
+    const de = rehace ? HIST.adelante : HIST.atras, a = rehace ? HIST.atras : HIST.adelante, aviso = rehace ? 'Rehecho' : 'Deshecho', o = de[de.length - 1]; if (!o || (o.e && grabando())) return;
+    let listas = null; if (o.e) try { listas = componerListas(o.e.clips); } catch (err) { errorAudio(err); return; }
+    de.pop(); a.push({ f: HIST.ultimo, e: o.e ? fotoClips(o.e.clips.map((x) => x[0]), o.e.sel !== undefined) : null });
+    if (o.f !== HIST.ultimo) aplicarFoto(o.f);
+    if (listas) ponerListas(listas, o.e.sel);
+    pintarHistorial(); toast(aviso, 'info', 900);
+  }
+  function deshacer() { pasoHistorial(false); }
+  function rehacer() { pasoHistorial(true); }
   // lo que se carga al abrir EpicStudio (lo llama la ventana de guardar); false = el navegador no tiene sitio
   function guardarEstadoAhora() { clearTimeout(saveT); registrarHistorial(); const ok = escribirEstado(); if (ok) HIST.guardado = foto(); pintarHistorial(); return ok; }
-  const btnDeshacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Deshacer', ayuda: 'Deshacer el último cambio de la mezcla (Ctrl+Z)', onclick: () => deshacer() }, icon('undo'));
+  const btnDeshacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Deshacer', ayuda: 'Deshacer el último cambio de la mezcla o de los clips (Ctrl+Z)', onclick: () => deshacer() }, icon('undo'));
   const btnRehacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Rehacer', ayuda: 'Rehacer lo deshecho (Ctrl+Y)', onclick: () => rehacer() }, icon('redo'));
   const btnGuardarAj = h('button', { class: 'btn', ayuda: 'Guarda tus ajustes con un nombre: uno nuevo o encima de uno tuyo. Se cargarán al abrir EpicStudio.', onclick: () => guardarPreset() }, icon('save'), h('span', { class: 'lbltxt' }, 'Guardar ajustes'));
   const histBar = h('div', { class: 'histbar' }, btnDeshacer, btnRehacer, btnGuardarAj);
@@ -195,7 +205,7 @@
     const sin = HIST.guardado !== null && HIST.ultimo !== HIST.guardado;
     btnGuardarAj.classList.toggle('pendiente', sin); btnGuardarAj.dataset.ayuda = sin ? 'Tienes cambios sin guardar. Si recargas la página se pierden.' : 'Guarda la mezcla tal como está ahora.';
   }
-  window.addEventListener('beforeunload', (e) => { if (HIST.guardado !== null && foto() !== HIST.guardado && S.modificado) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (!SES.recargando && HIST.guardado !== null && foto() !== HIST.guardado && S.modificado) { e.preventDefault(); e.returnValue = ''; } });
 
   // ───────────────────────── registro de controles ─────────────────────────
   const REG = []; const VIS = [];
@@ -244,6 +254,7 @@
   const btnPlay = h('button', { class: 'tbtn play', 'aria-label': 'Reproducir', ayuda: 'Reproducir / pausa (barra espaciadora)', onclick: () => togglePlay() }, icon('play'));
   const btnRec = h('button', { class: 'tbtn rec', 'aria-label': 'Grabar', ayuda: 'Grabar tu voz con la base sonando (tecla R)', onclick: () => abrirGrabacion() }, icon('rec'));
   const btnLoop = h('button', { class: 'tbtn loop', 'aria-label': 'Bucle', ayuda: 'Repetir un trozo: arrastra sobre la regla del visor para elegirlo; este botón lo quita o lo pone', onclick: () => toggleLoop() }, icon('loop'));
+  const btnMon = h('button', { class: 'btn compacto', id: 'btnMon', 'aria-label': 'Escucharme en directo', ayuda: 'Escúchate en directo por los auriculares, con el menor retraso posible, estés grabando o no.', onclick: () => abrirEscucha() }, icon('headphones'), h('span', { class: 'lbltxt' }, 'Escucharme'));
   const topbar = h('div', { class: 'topbar' },
     h('button', { class: 'btn', ayuda: 'Carga tu voz ya grabada (WAV, MP3, M4A…). Se coloca al principio de la canción.', onclick: () => elegirArchivo('voz') }, icon('mic'), h('span', { class: 'lbltxt' }, 'Cargar voz')),
     h('button', { class: 'btn', ayuda: 'Carga la base instrumental (karaoke, pista o instrumental) sobre la que cantas.', onclick: () => elegirArchivo('base') }, icon('music'), h('span', { class: 'lbltxt' }, 'Cargar base')),
@@ -251,7 +262,8 @@
       h('button', { class: 'tbtn', 'aria-label': 'Parar', ayuda: 'Parar', onclick: () => pararTodo() }, icon('stop')), btnRec, btnLoop, clock),
     h('div', { class: 'grow' }, infoLine),
     h('div', { class: 'bpmbox', ayuda: bpmIn.dataset.ayuda }, h('span', { class: 'caps' }, 'BPM'), bpmIn),
-    h('button', { class: 'btn', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
+    btnMon,
+    h('button', { class: 'btn compacto', 'aria-label': 'Audio', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
     h('button', { class: 'btn primary', ayuda: 'Exportar tu canción terminada (WAV o MP3)', onclick: () => abrirExportar() }, icon('download'), h('span', { class: 'lbltxt' }, 'Exportar')),
     h('img', { class: 'emblem', src: 'assets/aleran_emblem.png', alt: 'Áleran Vocals' }));
   bpmIn.addEventListener('change', () => { const v = D.clamp(parseFloat(bpmIn.value) || 120, 40, 240); bpmIn.value = v; S.params.bpm = v; S.bpmManual = true; push(); });
@@ -269,7 +281,13 @@
   const visor = h('div', { class: 'visor well', ayuda: 'Visor de la canción: arriba la base, abajo tu voz. Haz clic para ir a un punto. Arrastra sobre la franja de arriba para repetir un trozo.' }, cvWave, cvTop, visorEmpty);
   const recBadge = h('div', { class: 'recbadge hidden' }, h('span', { class: 'dot' }), h('span', null, 'GRABANDO'));
   const visorInfo = h('div', { class: 'dim', style: { fontSize: '12px' } });
-  const visorBox = h('div', { class: 'panel', style: { padding: '10px', marginBottom: '12px' } }, visor, h('div', { class: 'visorbar' }, recBadge, visorInfo));
+  const btnEditor = h('button', { class: 'btn sm', 'aria-expanded': 'false', ayuda: 'Abre las pistas: cortar, mover y recortar clips, y juntar tus mejores frases en la pista CONSOLIDADO.', onclick: () => abrirEditor(!editor.abierto) }, icon('cut'), h('span', null, 'Editar clips'));
+  const visorBox = h('div', { class: 'panel', style: { padding: '10px', marginBottom: '12px' } }, visor, h('div', { class: 'visorbar' }, btnEditor, recBadge, visorInfo));
+  const editor = EditorClips({ S, motor, fuente: (f) => (FU.get(f) || {}).buffer, nombreFuente: (f) => (FU.get(f) || {}).nombre, editar, elegir: (t) => elegirToma(S.tomas.indexOf(t)),
+    seek: (t) => { if (!recState) motor.seek(Math.min(t, motor.duracion())); }, bucle: (a, b) => { motor.loop = a === null ? null : { a, b }; btnLoop.classList.toggle('on', !!motor.loop); },
+    ocupado: () => grabando(), grab: () => (recState && !recState.arrancando ? Object.assign({ desde: recState.desde, pos: recState.pos, picos: recState.picos }, ondaViva()) : null),
+    play: () => (recState ? pararGrabacion() : togglePlay()), grabar: () => abrirGrabacion(), inicio: () => { if (!grabando()) motor.seek(0); }, deshacer: () => deshacer(), rehacer: () => rehacer() });
+  function abrirEditor(si) { editor.abrir(si); btnEditor.classList.toggle('on', si); btnEditor.setAttribute('aria-expanded', si ? 'true' : 'false'); lsSet('voxlite.editor', !!si); }
 
   const content = h('div', { class: 'content' });
   const sidebar = h('div', { class: 'sidebar' });
@@ -929,6 +947,7 @@
     const dur = Math.max(motor.duracion(), recState ? recState.pos + 1 : 0); if (!dur) return;
     if (motor.loop) { const a = motor.loop.a / dur * w, b = motor.loop.b / dur * w; g.fillStyle = 'rgba(63,182,198,0.12)'; g.fillRect(a, 0, b - a, hh); g.fillStyle = 'rgba(63,182,198,0.8)'; g.fillRect(a, 0, b - a, 3); }
     if (recState && recState.pos !== undefined) { const a = recState.desde / dur * w, b = recState.pos / dur * w; g.fillStyle = 'rgba(208,32,46,0.18)'; g.fillRect(a, hh * 0.58, b - a, hh * 0.42); }
+    if (recState && recState.picos && !recState.arrancando) { const v = ondaViva(), mid = hh * 0.79, amp = hh * 0.19; g.fillStyle = '#ff828a'; recState.picos.forEach((p, i) => { const t = v.t0 + i * v.paso; if (t >= recState.desde) { const z = Math.max(0.5, Math.min(1, p) * amp); g.fillRect(t / dur * w, mid - z, Math.max(1, v.paso / dur * w), z * 2); } }); }
     const x = motor.position() / dur * w;
     g.fillStyle = '#fff'; g.fillRect(x - 0.5, 0, 1.5, hh); g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 7); g.fill();
   }
@@ -964,7 +983,7 @@
     clock.textContent = tiempo(pos) + ' / ' + tiempo(dur).replace(/,\d$/, '');
     const ic = motor.playing && !recState ? 'pause' : 'play';
     if (ic !== lastIcon) { lastIcon = ic; btnPlay.replaceChildren(icon(ic)); }
-    dibujarCabezal();
+    dibujarCabezal(); editor.frame();
     if (S.modo === 'avanzado' && motor.playing && ts - lastEq > 50) { lastEq = ts; dibujarEq(); }
     requestAnimationFrame(frame);
   }
@@ -978,6 +997,7 @@
   // mientras se graba no se puede cambiar de canción, de toma ni de punto
   function grabando() { if (recState) { toast('Estás grabando: para primero la grabación (■).', 'warn', 2500); return true; } return false; }
   async function cargarArchivo(file, tipo) {
+    await SES.lista;
     if (grabando()) return;
     const cancion = S.cancion;
     if (file.size > 400 * 1024 * 1024) { toast('Ese archivo es demasiado grande (más de 400 MB).', 'err'); return; }
@@ -985,6 +1005,7 @@
     try {
       const ab = await file.arrayBuffer();
       const buf = await motor.decode(ab);
+      while (recState) await new Promise((r) => setTimeout(r, 300)); // si mientras tanto has empezado a grabar, entra al terminar
       if (cancion !== S.cancion) return; // mientras se abría, has empezado una canción nueva
       if (buf.duration > 20 * 60) throw new Error('El audio dura más de 20 minutos.');
       if (tipo === 'base') ponerBase(buf, file.name);
@@ -999,17 +1020,17 @@
     S.bpmManual = !!bpm; if (bpm) { S.params.bpm = bpm; bpmIn.value = bpm; push(); }
     S.baseQuitada = null; if (quitaAbierta && buf !== quitaAbierta.orig) quitaAbierta.cambio(); // otra canción: adiós a la pareja y a la ventana abierta
     motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
-    motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
+    motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); editor.pintar();
     toast('Base cargada: <b>' + escapar(nombre) + '</b> (' + tiempo(buf.duration).replace(/,\d$/, '') + ')', 'ok');
     if (!S.bpmManual) { setTimeout(() => { if (motor.base !== buf) return; const b = Analisis.tempo(buf); if (b) { S.params.bpm = b; bpmIn.value = b; push(); } }, 30); }
-    actualizarCabecera(); calcPicos(); guardarSesion();
+    actualizarCabecera(); calcPicos(); guardarSesion(true);
   }
   /** la misma canción en otra versión (con voz o sin voz): se conservan el tempo, si es manual o no, y el bucle */
   function cambiarVersionBase(buf, nombre) {
     S.tocado = true;
     if (motor.playing) motor.stop();
     motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
-    actualizarCabecera(); calcPicos(); guardarSesion();
+    actualizarCabecera(); calcPicos(); editor.pintar(); guardarSesion(true);
   }
   // ───────────────────────── quitar la voz ─────────────────────────
   // mientras la ventana está abierta: { orig, cambio() }. ponerBase avisa si llega otra canción. `trabajando` avisa al cerrar la página
@@ -1091,12 +1112,14 @@
     quitaAbierta = { orig, cambio: () => { m.close(); toast('Has cambiado de canción: he cerrado «Quitar la voz».', 'warn'); } };
   }
   async function cargarBaseAleran(i) {
+    await SES.lista;
     if (grabando()) return;
     const b = (window.VOX_BASES_ALERAN || [])[i]; if (!b) return;
     const cancion = S.cancion, espera = toast2('Descargando la base…');
     try {
       const r = await fetch(b.archivo); if (!r.ok) throw new Error('HTTP ' + r.status);
       const buf = await motor.decode(await r.arrayBuffer());
+      while (recState) await new Promise((z) => setTimeout(z, 300));
       if (cancion !== S.cancion) return;
       ponerBase(buf, b.nombre, b.bpm);
     } catch (e) { toast('No se pudo cargar la base de Áleran (' + escapar(e.message) + '). Si abriste la página desde tu ordenador, esto solo funciona ya subida a la web.', 'err'); }
@@ -1122,20 +1145,72 @@
   })();
 
   // ───────────────────────── tomas ─────────────────────────
+  // Cada grabación se guarda entera e intacta en FU (id → { buffer, nombre }). Las pistas solo tienen clips que apuntan a ella;
+  // t.buffer y t.inicio son el resultado de componerlos (lo que suena, se afina y se exporta). Sin cortes, t.buffer ES la grabación.
+  // Una pista sin clips sale de S.tomas (Deshacer la devuelve). S.cons es la pista CONSOLIDADO; grabar nunca la cambia.
   let tomaId = 0;
-  function nuevaToma(buffer, inicio, nombre) {
-    S.tocado = true;
-    inicio = Math.round(inicio * buffer.sampleRate) / buffer.sampleRate; // siempre en una muestra exacta: suena igual en directo y al exportar
-    const t = { id: ++tomaId, nombre: nombre || 'Toma ' + (S.tomas.length + 1), buffer, inicio, fecha: Date.now() };
-    S.tomas.push(t); elegirToma(S.tomas.length - 1); guardarSesion();
-    return t;
+  const FU = new Map();
+  const nuevoCons = () => ({ id: 0, nombre: 'CONSOLIDADO', cons: true, clips: [], fecha: Date.now() });
+  S.cons = nuevoCons();
+  function nuevaFuente(buffer, nombre) { const f = Clips.id('f'); FU.set(f, { buffer, nombre }); return f; }
+  // solo se sueltan las grabaciones que ya no usa ninguna pista ni el historial
+  function limpiarFuentes() {
+    const uso = new Set(), ver = (l) => l.forEach((c) => uso.add(c.f));
+    S.tomas.forEach((t) => ver(t.clips)); for (const p of [...HIST.atras, ...HIST.adelante]) if (p.e) p.e.clips.forEach((x) => ver(x[1]));
+    for (const f of [...FU.keys()]) if (!uso.has(f)) FU.delete(f);
   }
-  function nuevoCoro(buffer, inicio) { // toma grabada «como coro»: no pasa a ser la principal
+  function componer(l) {
+    if (!l.length) return null; const sr = motor.sr, buf = (f) => FU.get(f).buffer;
+    if (Clips.sinTocar(l, (f) => buf(f).length)) { const c = Clips.orden(l)[0]; return { buffer: buf(c.f), inicio: c.ini / sr }; }
+    const r = Clips.componer(l, (f) => buf(f).getChannelData(0), sr), b = motor.ctx.createBuffer(1, r.x.length, sr); b.copyToChannel(r.x, 0);
+    return { buffer: b, inicio: r.ini / sr };
+  }
+  const componerListas = (listas) => listas.map(([t, l]) => [t, l, l === t.clips ? t : componer(l)]);
+  const fotoClips = (ts, conSel) => ({ clips: ts.map((t) => [t, t.clips]), sel: conSel ? S.tomas[S.tomaSel] || null : undefined });
+  function ponerListas(listas, sel) {
+    const antes = S.tomas[S.tomaSel] || null, coros = corosDeTomas();
+    for (const [t, l, r] of listas) {
+      t.clips = l; if (r && r !== t) { t.buffer = r.buffer; t.inicio = r.inicio; }
+      const i = S.tomas.indexOf(t); if (l.length && i < 0) S.tomas.push(t); else if (!l.length && i >= 0) S.tomas.splice(i, 1);
+    }
+    S.tomas.sort((a, b) => a.id - b.id);
+    const hay = (t) => t && S.tomas.includes(t), libres = S.tomas.filter((t) => !t.coro);
+    const s = hay(sel) ? sel : hay(antes) ? antes : hay(S.cons) ? S.cons : libres[libres.length - 1] || S.tomas[S.tomas.length - 1] || null;
+    if (s !== antes || listas.some(([t]) => t === s || coros.includes(t) || t.coro)) { if (!motor.base && !s) motor.stop(); elegirToma(S.tomas.indexOf(s)); }
+    else { S.tomaSel = S.tomas.indexOf(s); pintarTomas(); actualizarCabecera(); calcPicos(); guardarSesion(); }
+  }
+  // todos los cambios de clips pasan por aquí. cambios: Map pista → lista nueva; sel: la pista que debe sonar (si cambia)
+  // junta: los pasos seguidos con el mismo texto (mover con el teclado, una barra) cuentan como uno solo al deshacer
+  function editar(cambios, sel, junta) {
+    if (grabando()) return false;
+    const listas = [...cambios].filter(([t, l]) => l !== t.clips); if (!listas.length) return false;
+    let hechas; try { hechas = componerListas(listas); } catch (e) { errorAudio(e); return false; }
+    S.tocado = true; clearTimeout(saveT); registrarHistorial();
+    const act = S.tomas[S.tomaSel], ult = HIST.atras[HIST.atras.length - 1], ahora = performance.now();
+    if (junta && ult && ult.junta === junta && ult.f === HIST.ultimo && ahora - ult.t < 1500 && listas.length === 1 && ult.e.clips.length === 1 && ult.e.clips[0][0] === listas[0][0]) ult.t = ahora;
+    else HIST.atras.push({ junta, t: ahora, f: HIST.ultimo, e: fotoClips(listas.map((x) => x[0]), sel !== undefined || listas.some(([t, l]) => t === act && !l.length)) });
+    if (HIST.atras.length > 1000) HIST.atras.shift(); HIST.adelante = [];
+    ponerListas(hechas, sel); pintarHistorial(); return true;
+  }
+  function nombreToma(p) { let n = S.tomas.filter((t) => !t.cons).length + 1; while (S.tomas.some((t) => t.nombre === p + ' ' + n)) n++; return p + ' ' + n; }
+  // hasta (s): el clip acaba ahí, aunque la grabación siga (estirando el borde se recupera)
+  function crearToma(buffer, inicio, nombre, mas, hasta) {
     S.tocado = true;
-    inicio = Math.round(inicio * buffer.sampleRate) / buffer.sampleRate;
+    const c = Clips.entero(nuevaFuente(buffer, nombre), buffer.length, inicio * buffer.sampleRate); // siempre en una muestra exacta: suena igual en directo y al exportar
+    const t = Object.assign({ id: ++tomaId, nombre, buffer, inicio: c.ini / buffer.sampleRate, clips: [c], fecha: Date.now() }, mas);
+    const corto = hasta ? Clips.parte(c, 0, Math.round(hasta * buffer.sampleRate)) : null; if (corto && corto !== c) { t.clips = [corto]; Object.assign(t, componer(t.clips)); }
+    S.tomas.push(t); return t;
+  }
+  // aparte: se queda como toma, pero no cambia lo que suena
+  function nuevaToma(buffer, inicio, nombre, aparte, hasta) {
+    const t = crearToma(buffer, inicio, nombre || nombreToma('Toma'), null, hasta);
+    if (aparte && S.tomaSel >= 0) { pintarTomas(); actualizarCabecera(); } else elegirToma(S.tomas.length - 1);
+    guardarSesion(true); return t;
+  }
+  function nuevoCoro(buffer, inicio, hasta) { // toma grabada «como coro»: no pasa a ser la principal
     const n = S.tomas.filter((x) => x.coro).length;
-    const t = { id: ++tomaId, nombre: 'Coro ' + (n + 1), buffer, inicio, fecha: Date.now(), coro: true, cVol: -4, cPan: n % 2 ? 40 : -40 };
-    S.tomas.push(t); sincCoros(); pintarTomas(); guardarSesion(); return t;
+    const t = crearToma(buffer, inicio, 'Coro ' + (n + 1), { coro: true, cVol: -4, cPan: n % 2 ? 40 : -40 }, hasta);
+    sincCoros(); pintarTomas(); guardarSesion(true); return t;
   }
   function elegirToma(i) {
     if (recState) return;
@@ -1169,21 +1244,17 @@
         const nudge = h('input', { type: 'number', step: 5, value: 0, style: { width: '64px' }, class: 'input', 'aria-label': 'Mover toma (ms)', ayuda: 'Mueve la toma unos milisegundos si la oyes adelantada (negativo) o retrasada (positivo) respecto a la base. Escribe y pulsa Intro.' });
         nudge.addEventListener('change', () => {
           const ms = D.clamp(parseFloat(nudge.value) || 0, -500, 500); nudge.value = 0; if (!ms || recState) return;
-          let ini = t.inicio - ms / 1000;
-          if (ini < 0) { // adelantar más allá del principio: se recorta el comienzo de la toma
-            const sr = t.buffer.sampleRate, k = Math.round(-ini * sr);
-            if (k >= t.buffer.length - sr * 0.5) { toast('No se puede mover tanto.', 'warn'); return; }
-            const nb = motor.ctx.createBuffer(1, t.buffer.length - k, sr); nb.copyToChannel(t.buffer.getChannelData(0).subarray(k), 0); t.buffer = nb; ini = 0;
-          }
-          t.inicio = ini; if (S.tomaSel === i) elegirToma(i); else { sincCoros(); if (t.coro && motor.playing) motor.play(motor.position()); pintarTomas(); guardarSesion(); }
+          const l = Clips.desplazar(t.clips, -ms / 1000 * motor.sr), e = Clips.extremos(l);
+          if (e.b - e.a < motor.sr * 0.5) { toast('No se puede mover tanto.', 'warn'); return; }
+          if (!editar(new Map([[t, l]]))) return;
           toast('Toma movida ' + Math.abs(ms) + ' ms ' + (ms > 0 ? 'antes (adelantada)' : 'después (retrasada)') + '.', 'ok');
         });
         box.appendChild(h('div', { class: 'item' + (i === S.tomaSel ? ' sel' : '') },
           h('input', { type: 'radio', name: 'toma' + (box === listaTomasS ? 's' : 'a'), checked: i === S.tomaSel, 'aria-label': 'Usar ' + t.nombre, onchange: () => elegirToma(i), style: { accentColor: 'var(--accent)' } }),
           h('div', { class: 'grow' }, h('div', { class: 'nm' }, t.nombre), h('div', { class: 'meta' }, tiempo(t.buffer.duration).replace(/,\d$/, '') + ' · empieza en ' + tiempo(t.inicio))),
           S.modo === 'avanzado' ? nudge : null,
-          h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Renombrar', ayuda: 'Cambiar el nombre de la toma', onclick: async () => { const n = await ask('Nombre de la toma', 'Nombre', t.nombre); if (n) { t.nombre = n; pintarTomas(); calcPicos(); guardarSesion(); } } }, icon('list')),
-          i === S.tomaSel ? h('span', { class: 'tag principal', ayuda: 'Esta es tu voz principal (la que lleva toda la cadena). Elige otra con el círculo.' }, 'Principal')
+          h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Renombrar', ayuda: 'Cambiar el nombre de la toma', onclick: async () => { const n = await ask('Nombre de la toma', 'Nombre', t.nombre); if (n) { t.nombre = n; const f = FU.get(t.clips[0].f); if (f && !t.cons && t.clips.every((c) => c.f === t.clips[0].f)) f.nombre = n; pintarTomas(); calcPicos(); guardarSesion(); } } }, icon('list')),
+          t.cons && i !== S.tomaSel ? null : i === S.tomaSel ? h('span', { class: 'tag principal', ayuda: 'Esta es tu voz principal (la que lleva toda la cadena). Elige otra con el círculo.' }, 'Principal')
             : h('button', { class: 'btn sm coro' + (t.coro ? ' on' : ''), ayuda: t.coro ? 'Quitar del coro' : 'Que esta toma suene como coro junto a la principal (dobles, armonías, voces de fondo).', onclick: () => marcarCoro(i, !t.coro) }, 'Coro'),
           h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Borrar toma', ayuda: 'Borrar esta toma', onclick: () => borrarToma(i) }, icon('trash'))));
         if (t.coro && i !== S.tomaSel) {
@@ -1193,6 +1264,7 @@
         }
       });
     }
+    editor.pintar();
     const ok = S.tomas.length > 0;
     vozOk.replaceChildren(...(ok ? [icon('check'), S.tomas[S.tomaSel] ? S.tomas[S.tomaSel].nombre + ' (' + S.tomas.length + (S.tomas.length === 1 ? ' toma)' : ' tomas)') : ''] : []));
     actualizarPasos();
@@ -1200,12 +1272,9 @@
   async function borrarToma(i) {
     if (grabando()) return;
     const t = S.tomas[i];
-    if (!t || !await UI.confirmar({ title: 'Borrar la toma', texto: '¿Borrar «' + t.nombre + '»? No se puede deshacer.', ok: 'Borrar' })) return;
-    i = S.tomas.indexOf(t); if (i < 0 || grabando()) return; // la lista puede haber cambiado mientras preguntaba
-    S.tomas.splice(i, 1);
-    let sel = S.tomaSel; if (sel > i) sel--; else if (sel === i) sel = Math.min(i, S.tomas.length - 1);
-    elegirToma(S.tomas.length ? Math.max(0, sel) : -1);
-    guardarSesion();
+    if (!t || !await UI.confirmar(t.cons ? { title: 'Vaciar el CONSOLIDADO', texto: '¿Quitar todos los clips de esta pista? Tus tomas no cambian. Puedes volver atrás con «Deshacer» mientras no cierres la página.', ok: 'Vaciar' }
+      : { title: 'Borrar la toma', texto: '¿Borrar «' + t.nombre + '»? Lo que hayas llevado al CONSOLIDADO se conserva. Puedes recuperarla con «Deshacer» mientras no cierres la página.', ok: 'Borrar' })) return;
+    if (S.tomas.includes(t)) editar(new Map([[t, []]])); // la lista puede haber cambiado mientras preguntaba
   }
 
   // ───────────────────────── reproducción ─────────────────────────
@@ -1226,17 +1295,33 @@
   // ───────────────────────── grabación ─────────────────────────
   let recState = null;
   async function abrirGrabacion() {
+    await SES.lista;
     if (recState) { pararGrabacion(); return; }
     try { await motor.resume(); } catch (e) { errorAudio(e); return; }
     if (quitaAbierta || document.querySelector('.modal')) return; // se abrió otra ventana mientras arrancaba el audio
     let stream = null, stopMon = null, clipT = 0;
     const lvl = h('div', { class: 'f' }), clip = h('div', { class: 'clip' }), lvlTxt = h('span', { class: 'mono dim' }, '—');
     const dev = Select({ label: 'Micrófono', options: [{ v: '', label: 'Micrófono predeterminado' }], ayuda: 'Elige tu micrófono o tu interfaz de audio.' });
-    const desdeSel = Seg({ options: [{ v: 'inicio', label: 'Desde el principio' }, { v: 'cursor', label: 'Desde el cursor (' + tiempo(motor.position()).replace(/,\d$/, '') + ')' }], value: motor.position() > 0.5 ? 'cursor' : 'inicio' });
-    const cuenta = Seg({ options: [{ v: 0, label: 'Sin cuenta' }, { v: 1, label: '1 compás' }, { v: 2, label: '2 compases' }], value: lsGet('voxlite.cuenta', motor.base ? 1 : 1) });
+    const T = (x) => tiempo(x).replace(/,\d$/, ''), trozo = motor.loop && motor.loop.b - motor.loop.a >= 0.5 ? { a: motor.loop.a, b: motor.loop.b } : null, cursor = motor.position();
+    const desdeSel = Seg({ options: [{ v: 'inicio', label: 'Desde el principio' }, { v: 'cursor', label: 'Desde el cursor (' + T(cursor) + ')' }, ...(trozo ? [{ v: 'trozo', label: 'Solo el trozo marcado (' + T(trozo.a) + '–' + T(trozo.b) + ')', ayuda: 'Empieza y termina solo. El trozo es el que marcaste en la regla (el mismo del bucle).' }] : [])],
+      value: trozo ? 'trozo' : cursor > 0.5 ? 'cursor' : 'inicio', onChange: () => segunInicio() });
+    const cuenta = Seg({ options: [{ v: 0, label: 'Sin cuenta' }, { v: 1, label: '1 compás' }, { v: 2, label: '2 compases' }, { v: 'e', label: 'Oír 4 s antes', ayuda: 'Suena la canción con tu voz de antes durante 4 segundos. Tu voz se calla justo donde empiezas a grabar.' }], value: 1 });
+    const destino = Seg({ options: [{ v: 'aparte', label: 'Guardarla aparte', ayuda: 'Lo que suena ahora no cambia. La toma nueva queda en «Editar clips» para llevar al CONSOLIDADO lo que te guste.' }, { v: 'principal', label: 'Usarla como mi voz', ayuda: 'La toma nueva pasa a ser la que suena. Las demás no se borran.' }], value: 'principal', onChange: () => { destinoElegido = true; } });
+    const campoDestino = h('div', { class: 'field' }, h('label', null, 'Al terminar'), destino.el);
+    let destinoElegido = false;
+    const segunInicio = () => {
+      const ini = desdeSel.get() === 'inicio' || (desdeSel.get() === 'cursor' && cursor < 0.1);
+      const c = lsGet(ini ? 'voxlite.cuenta' : 'voxlite.cuentaFrase', ini ? 1 : 'e'); cuenta.set([0, 1, 2].includes(c) || (c === 'e' && !ini) ? c : 1); cuenta.el.lastChild.classList.toggle('hidden', ini);
+      if (!destinoElegido) destino.set(!ini || S.tomas.includes(S.cons) ? 'aparte' : 'principal');
+    };
+    segunInicio();
     const metro = Switch({ label: 'Metrónomo mientras grabo', value: lsGet('voxlite.metro', !motor.base) });
-    const comoCoro = Switch({ label: 'Grabar como coro (oigo mi voz principal)', value: false, ayuda: 'Para grabar dobles y armonías: mientras grabas suenan tu voz principal y los coros, y la toma nueva se queda como coro (tu principal y tu mezcla no cambian).' });
-    const escuchar = Switch({ label: 'Escucharme con los efectos', value: lsGet('voxlite.escuchar', false), ayuda: 'Te oyes con la reverb y la compresión mientras cantas. Tiene un pequeño retraso: si te molesta, apágalo y usa la escucha directa de tu interfaz.' });
+    const comoCoro = Switch({ label: 'Grabar como coro (oigo mi voz principal)', value: false, ayuda: 'Para grabar dobles y armonías: mientras grabas suenan tu voz principal y los coros, y la toma nueva se queda como coro (tu principal y tu mezcla no cambian).', onChange: (v) => campoDestino.classList.toggle('hidden', v) });
+    const oirG = lsGet('voxlite.oirme', lsGet('voxlite.escuchar', false) ? 'efectos' : 'no'), msE = (fx) => { const r = motor.retrasoEscucha(fx); return r === null ? 'el menor posible' : 'unos ' + Math.round(r * 1000) + ' ms'; };
+    const escuchar = Seg({ label: 'Escucharme mientras grabo', options: [{ v: 'no', label: 'No', ayuda: 'No te oyes por EpicStudio. Es lo mejor si tu interfaz ya tiene escucha directa.' }, { v: 'directo', label: 'Directo', ayuda: 'Te oyes con el menor retraso posible, con un poco de reverb. No pasa por tus efectos. Usa auriculares.' }, { v: 'efectos', label: 'Con mis efectos', ayuda: 'Te oyes con tu cadena completa, pero con más retraso. Usa auriculares.' }], value: motor.mon ? 'directo' : ['no', 'directo', 'efectos'].includes(oirG) ? oirG : 'no', onChange: () => pintaOir() });
+    const oirTxt = h('div', { class: 'tip' });
+    const pintaOir = () => { const v = escuchar.get(); oirTxt.textContent = v === 'directo' ? 'Retraso aproximado: ' + msE(false) + '. Siempre con auriculares, para que no pite.' : v === 'efectos' ? 'Retraso aproximado: ' + msE(true) + '. Siempre con auriculares, para que no pite. Si te molesta al cantar, elige «Directo».' : ''; };
+    pintaOir();
     const latTxt = h('span');
     const pintaLat = () => { const L = motor.latInfo; latTxt.textContent = 'Compensación de latencia: ' + Math.round(motor.latenciaTotal() * 1000) + ' ms (' + (L.calibrada !== null ? 'calibrada' : 'estimada') + (L.ajuste ? ', ajuste ' + L.ajuste + ' ms' : '') + ')'; };
     const grabarBtn = h('button', { class: 'btn primary lg', disabled: true }, icon('rec'), 'Empezar a grabar');
@@ -1247,7 +1332,8 @@
       h('div', { class: 'field' }, h('label', null, 'Nivel de entrada'), h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('div', { class: 'meterh grow', style: { flex: 1 } }, lvl, clip), lvlTxt)),
       h('div', { class: 'field' }, h('label', null, 'Dónde empieza'), desdeSel.el),
       h('div', { class: 'field' }, h('label', null, 'Cuenta atrás'), cuenta.el),
-      metro.el, escuchar.el, S.tomas.length ? comoCoro.el : null,
+      h('div', { class: 'field' }, h('label', null, 'Escucharme mientras grabo'), escuchar.el, oirTxt),
+      metro.el, S.tomas.length ? comoCoro.el : null, S.tomas.length ? campoDestino : null,
       h('div', { class: 'row dim', style: { fontSize: '12px' } }, latTxt, h('button', { class: 'btn sm ghost', onclick: () => { cerrar(); abrirAudio(); } }, 'Calibrar')),
       h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => cerrar() }, 'Cancelar'), grabarBtn));
     let arrancando = false, cerrado = false;
@@ -1262,7 +1348,7 @@
       try {
         const st = await motor.abrirMicro();
         if (yo !== token || cerrado) { st.getTracks().forEach((t) => t.stop()); return; } // la ventana ya se cerró o se cambió de micro
-        stream = st; pintaLat();
+        stream = st; pintaLat(); pintaOir();
         stopMon = await motor.monitorizarNivel(stream, meter);
         grabarBtn.disabled = false;
         avisoLatencia();
@@ -1277,23 +1363,31 @@
     }
     dev.el.addEventListener('change', () => { motor.inputDevice = dev.get(); motor.guardarAjustes(); abrir(); });
     grabarBtn.addEventListener('click', async () => {
-      lsSet('voxlite.cuenta', cuenta.get()); lsSet('voxlite.metro', metro.get()); lsSet('voxlite.escuchar', escuchar.get());
       if (!stream || recState) return;
+      const de = desdeSel.get(), desde = de === 'trozo' ? trozo.a : de === 'cursor' ? motor.position() : 0, ct = cuenta.get();
+      lsSet(de === 'inicio' ? 'voxlite.cuenta' : 'voxlite.cuentaFrase', ct); lsSet('voxlite.metro', metro.get()); lsSet('voxlite.oirme', escuchar.get());
       if (stopMon) { stopMon(); stopMon = null; }
-      const desde = desdeSel.get() === 'cursor' ? motor.position() : 0;
+      const coro = S.tomas.length > 0 && comoCoro.get();
       arrancando = true; m.close();
-      try { await empezarGrabacion({ stream, desde, compases: +cuenta.get(), metronomo: metro.get(), escucharme: escuchar.get(), oirVoces: S.tomas.length > 0 && comoCoro.get(), comoCoro: S.tomas.length > 0 && comoCoro.get() }); }
+      try { await empezarGrabacion({ stream, desde, hasta: de === 'trozo' ? trozo.b : null, compases: ct === 'e' ? 0 : +ct, entrada: ct === 'e' ? 4 : 0, metronomo: metro.get(), oirme: escuchar.get(), oirVoces: coro, comoCoro: coro, aparte: S.tomas.length > 0 && destino.get() === 'aparte' }); }
       catch (e) { if (stream) stream.getTracks().forEach((t) => t.stop()); errorAudio(e); }
     });
     abrir();
   }
   async function empezarGrabacion(o) {
+    await SES.lista;
     if (recState) return;
-    recState = { desde: o.desde, pos: o.desde, len: 0, stream: o.stream, arrancando: true, comoCoro: !!o.comoCoro };
-    let r;
-    try { r = await motor.grabar(o); }
-    catch (e) { recState = null; throw e; }
-    recState.arrancando = false;
+    recState = { desde: o.desde, pos: o.desde, len: 0, stream: o.stream, arrancando: true, comoCoro: !!o.comoCoro, aparte: !!o.aparte, hasta: o.hasta || null, picos: [], monAntes: !!motor.mon };
+    const yo = recState; let r;
+    motor.onRecChunk = (d, total) => { const a = total - d.length; for (let i = 0; i < d.length; i++) { const k = (a + i) >> 10, v = Math.abs(d[i]); if (!(yo.picos[k] >= v)) yo.picos[k] = v; } };
+    try {
+      if (o.oirme === 'directo' && (!motor.mon || motor.mon.clave !== motor._claveMicro())) { // siempre se oye el mismo micro que se graba
+        try { await motor.encenderMonitor(o.stream); } catch (e) { toast('No he podido encender la escucha directa: ' + escapar(e.message || String(e)), 'warn'); } }
+      else if (o.oirme && o.oirme !== 'directo') motor.callarMonitor(true);
+      r = await motor.grabar(Object.assign({}, o, { escucharme: o.escucharme || o.oirme === 'efectos' }));
+    } catch (e) { recState = null; motor.onRecChunk = null; finEscucha(yo); throw e; }
+    recState.arrancando = false; recState.r = r;
+    const pista = r.stream.getAudioTracks()[0]; if (pista) pista.addEventListener('ended', () => { if (recState === yo) { toast('El micrófono se ha desconectado. Guardo lo que ya estaba grabado.', 'warn', 8000); pararGrabacion(); } });
     if (recState.cancelar) { await pararGrabacion(true); return; }
     btnRec.classList.add('armed'); recBadge.classList.remove('hidden');
     // panel flotante con el nivel mientras se graba
@@ -1303,9 +1397,12 @@
     motor.onRecLevel = meter;
     recState.panel = h('div', { class: 'meterh', style: { width: '180px' } }, lvl, clip);
     recBadge.appendChild(recState.panel);
-    recState.timer = setInterval(() => { recState.pos = motor.position(); recState.len = recState.pos; const t = recBadge.querySelector('span:nth-child(2)'); const pre = motor.ctx.currentTime < r.T0; t.textContent = pre ? 'PREPÁRATE…' : 'GRABANDO ' + tiempo(recState.pos - o.desde).replace(/,\d$/, ''); }, 100);
+    recState.timer = setInterval(() => { recState.pos = motor.position(); recState.len = recState.pos; const t = recBadge.querySelector('span:nth-child(2)'); const pre = motor.ctx.currentTime < r.T0; if (o.hasta && recState.pos > o.hasta + 0.3 + motor.latenciaTotal() + motor.latencia / motor.sr) { pararGrabacion(); return; } t.textContent = pre ? 'PREPÁRATE…' : 'GRABANDO ' + tiempo(recState.pos - o.desde).replace(/,\d$/, ''); }, 100);
     status.textContent = 'Grabando: pulsa ■, ● o la barra espaciadora para parar.';
   }
+  // dónde cae en la canción cada pico de lo que se está grabando
+  function ondaViva() { const r = recState && recState.r, sr = motor.sr; return { paso: 1024 / sr, t0: r && r.first >= 0 ? r.desde + r.first / sr - r.T0 - motor.latenciaTotal() - motor.latencia / sr : 0 }; }
+  function finEscucha(st) { if (!st.monAntes) motor.apagarMonitor(); else motor.callarMonitor(false); } // la escucha directa vuelve a como estaba
   async function pararGrabacion(forzar) {
     if (!recState || (recState.parando && !forzar)) return;
     if (recState.arrancando) { recState.cancelar = true; return; } // se para en cuanto termine de arrancar
@@ -1316,25 +1413,71 @@
     let res = null;
     try { res = await motor.pararGrabacion(); } catch (e) { errorAudio(e); }
     if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
-    recState = null;
+    finEscucha(st); recState = null;
     if (st.cancelar) { dibujarOnda(); return; }
     if (!res || res.buffer.duration < 0.5) { toast('La grabación era demasiado corta y no se ha guardado.', 'warn'); dibujarOnda(); return; }
     let pk2 = 0; const d = res.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk2) pk2 = a; }
-    const t = st.comoCoro ? nuevoCoro(res.buffer, res.inicio) : nuevaToma(res.buffer, res.inicio);
+    const t = st.comoCoro ? nuevoCoro(res.buffer, res.inicio, st.hasta) : nuevaToma(res.buffer, res.inicio, '', st.aparte, st.hasta), aparte = !st.comoCoro && S.tomas[S.tomaSel] !== t;
     motor.pos = res.inicio;
     if (pk2 < 0.003) toast('<b>' + t.nombre + '</b> está casi en silencio. ¿Está bien elegido el micrófono?', 'warn', 8000);
     else if (pk2 > 0.99) toast('<b>' + t.nombre + '</b> guardada, pero <b>ha saturado</b> (rojo). Baja la ganancia del micro o aléjate un poco y repite.', 'warn', 9000);
-    else toast('<b>' + t.nombre + '</b> guardada (' + tiempo(res.buffer.duration).replace(/,\d$/, '') + '). Dale ▶ para escucharla mezclada.', 'ok');
+    else if (!aparte) toast('<b>' + t.nombre + '</b> guardada (' + tiempo(res.buffer.duration).replace(/,\d$/, '') + '). Dale ▶ para escucharla mezclada.', 'ok');
     if (st.comoCoro) toast('<b>' + t.nombre + '</b> se ha quedado como <b>coro</b>. Ajusta su volumen y su lado en la lista de tomas.', 'info', 6000);
+    else if (aparte) { abrirEditor(true); editor.elegirTodo(t); toast('<b>' + t.nombre + '</b> guardada aparte: lo que suena no ha cambiado. Pulsa «Oír» para escucharla, o «Al consolidado» para usarla.', 'ok', 7000); }
     else if (S.modo === 'sencillo' || !S.auto) mezclaAuto(true);
     else toast('Tus ajustes del modo avanzado se mantienen. Si quieres que vuelva a analizar tu voz, pulsa «Mezcla auto».', 'info', 6000);
   }
 
+  // ───────────────────────── escucha directa ─────────────────────────
+  const pintarMon = () => { btnMon.classList.toggle('on', !!motor.mon); btnMon.setAttribute('aria-pressed', motor.mon ? 'true' : 'false'); };
+  let escuchaAbierta = null;
+  motor.onMon = (que) => {
+    pintarMon(); if (escuchaAbierta) escuchaAbierta();
+    if (que === 'acople') toast('He apagado «Escucharme» porque empezaba a <b>pitar</b>. Usa auriculares o baja el volumen, y vuelve a encenderlo.', 'warn', 9000);
+    if (que === 'parado') toast('Tu dispositivo ha cortado el audio: «Escucharme» está apagado. Vuelve a encenderlo.', 'warn', 8000);
+    if (que === 'micro') toast('El micrófono se ha desconectado: «Escucharme» está apagado.', 'warn', 6000);
+  };
+  async function abrirEscucha() {
+    if (grabando() || document.querySelector('.modal')) return;
+    try { await motor.resume(); } catch (e) { errorAudio(e); return; }
+    if (document.querySelector('.modal')) return;
+    const lvl = h('div', { class: 'f' }), ms = h('b', { class: 'mono' }), txt = h('div', { class: 'tip' }), error = h('div', { class: 'callout hidden', style: { borderColor: 'var(--accent)' } });
+    const dev = Select({ label: 'Micrófono', options: [{ v: '', label: 'Micrófono predeterminado' }], onChange: async (v) => { motor.inputDevice = v; motor.guardarAjustes(); if (motor.mon) encender(true); } });
+    const llenar = async () => { const l = await motor.listarEntradas(); dev.fill([{ v: '', label: 'Micrófono predeterminado' }].concat(l.filter((x) => x.deviceId).map((x, k) => ({ v: x.deviceId, label: x.label || 'Micrófono ' + (k + 1) })))); dev.set(motor.inputDevice || ''); if (!dev.get()) dev.set(''); };
+    const sw = Switch({ label: 'Escucharme ahora', value: !!motor.mon, onChange: (v) => encender(v) });
+    const vol = Bar({ label: 'Volumen', min: -30, max: 12, def: 0, value: motor.monAj.vol, step: 0.5, fmt: fmt.db, ayuda: 'Cuánto te oyes. No cambia lo que se graba.', onChange: (v) => motor.ajustarMonitor({ vol: v }), onEnd: () => motor.guardarAjustes() });
+    const rev = Bar({ label: 'Reverb', min: 0, max: 100, def: 25, value: motor.monAj.reverb, step: 1, fmt: fmt.pct, ayuda: 'Un poco de reverb para cantar más a gusto. No añade retraso ni se graba.', onChange: (v) => motor.ajustarMonitor({ reverb: v }), onEnd: () => motor.guardarAjustes() });
+    const est = Switch({ label: 'Modo estable (más retraso)', value: motor.monAj.estable, ayuda: 'Enciéndelo solo si oyes chasquidos o cortes al escucharte.', onChange: (v) => { motor.monAj.estable = v; motor.monAj.salida = 0; motor.guardarAjustes(); if (motor.mon) encender(true); else pinta(); } });
+    async function encender(si) {
+      error.classList.add('hidden');
+      if (!si) { motor.apagarMonitor(); return; }
+      try { await motor.encenderMonitor(); await llenar(); }
+      catch (e) {
+        error.innerHTML = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? '<b>El navegador no deja usar el micrófono.</b> Pulsa el candado de la barra de direcciones → Micrófono → Permitir, y vuelve a probar.' : e && e.name === 'NotFoundError' ? '<b>No encuentro ningún micrófono.</b> Conéctalo y vuelve a probar.' : 'No se pudo abrir el micrófono: ' + escapar(e.message || String(e));
+        error.classList.remove('hidden');
+      }
+      pinta();
+    }
+    function pinta() {
+      sw.set(!!motor.mon); const q = motor.retrasoEscucha(false), r = Math.round((q || 0) * 1000); ms.textContent = motor.mon && q !== null ? '≈ ' + r + ' ms' : '—';
+      txt.textContent = !motor.mon || q === null ? 'Enciéndelo para ver el retraso aproximado de tu equipo.' : (r <= 15 ? 'Muy poco: casi no se nota.' : r <= 30 ? 'Se nota poco y se puede cantar bien.' : r <= 60 ? 'Se nota. Ayuda cerrar otros programas y usar auriculares de cable.' : 'Es mucho para cantar. Si llevas auriculares Bluetooth, cámbialos por unos de cable.')
+        + (motor.latInfo.calibrada === null ? ' Es una estimación. Se acerca más si calibras en «Audio».' : '');
+    }
+    escuchaAbierta = pinta; pinta(); llenar().catch(() => {});
+    let vez = 0; const t = setInterval(() => { if (motor.mon && ++vez % 8 === 0) pinta(); const db = 20 * Math.log10(((motor.mon && motor.mon.pico) || 0) + 1e-9); lvl.style.width = D.clamp((db + 60) / 60, 0, 1) * 100 + '%'; }, 80);
+    modal({ title: 'Escucharme en directo', sub: 'Funciona estés grabando o no. No cambia lo que se graba.', icon: 'headphones', onClose: () => { clearInterval(t); escuchaAbierta = null; if (motor.mon) { motor.retrasoEscucha(false); motor.guardarAjustes(); } },
+      body: h('div', { class: 'stack' }, h('div', { class: 'callout' }, h('b', null, 'Ponte auriculares antes de encenderlo. '), 'Con altavoces, el micro los recoge y empieza a pitar.'), sw.el, error,
+        h('div', { class: 'meterh' }, lvl), h('div', { class: 'field' }, h('label', null, 'Micrófono'), dev.el), vol.el, rev.el,
+        h('div', { class: 'row' }, h('span', null, 'Retraso aproximado:'), ms), txt, est.el,
+        h('div', { class: 'tip' }, 'El retraso depende de tu equipo y del navegador, y no se puede quitar del todo. Si tu interfaz tiene escucha directa («direct monitor»), esa no tiene casi retraso: úsala y deja esto apagado.')) });
+  }
+
   // ───────────────────────── mezcla automática ─────────────────────────
-  let autoBusy = false;
+  let autoBusy = false, autoDe = null;
   async function mezclaAuto(silenciosa) {
-    if (autoBusy) return; if (!motor.toma) { if (!silenciosa) toast('Primero graba o carga tu voz.', 'warn'); return; }
-    autoBusy = true; const cancion = S.cancion, espera = toast2('Analizando tu voz…');
+    while (autoBusy) { if (autoDe === S.cancion) return; await new Promise((r) => setTimeout(r, 200)); } // si es de la canción anterior, espera a que acabe
+    if (!motor.toma) { if (!silenciosa) toast('Primero graba o carga tu voz.', 'warn'); return; }
+    autoBusy = true; autoDe = S.cancion; const cancion = S.cancion, espera = toast2('Analizando tu voz…');
     try {
       await afinadoListo();
       const base = presetPorId(S.presetId);
@@ -1416,7 +1559,7 @@
     }
     const guardar = (sobre, nombre) => { const n = guardarPresetComo(nombre, sobre); if (!n) { aviso.innerHTML = '<span style="color:var(--amber)">' + SIN_SITIO + '</span>'; return; } m.close(); toast('«' + escapar(n) + '» guardado. Se cargará al abrir EpicStudio.', 'ok', 4000); };
     ok.addEventListener('click', () => { const n = inp.value.trim(), e = igual(); if (n) guardar(e ? e.id : null, e ? e.nombre : n); });
-    renombra.addEventListener('click', () => { const n = inp.value.trim(); if (n && mio) guardar(mio.id, n); });
+    renombra.addEventListener('click', () => { const n = inp.value.trim(); if (n && mio) { renombrarPreset(mio.id, n); pintaLista(); pinta(); } }); // solo el nombre: el sonido guardado no cambia
     inp.addEventListener('input', pinta); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok.click(); } });
     pinta(); pintaLista();
     const m = modal({ title: 'Guardar ajustes', icon: 'save', body: h('div', { class: 'stack' },
@@ -1434,10 +1577,11 @@
     const nuevo = { id, nombre, descripcion: 'Preset guardado por ti el ' + new Date().toLocaleDateString('es-ES') + '.', origen: 'mio', delante: delanteDe(presetPorId(S.presetId)), params: p };
     if (i >= 0) mis[i] = nuevo; else mis.push(nuevo);
     if (!lsSet(LS_MIS, mis)) return null;
+    const hist = { atras: HIST.atras.slice(), adelante: HIST.adelante.slice(), ultimo: HIST.ultimo };
     const viejo = { params: S.params, macros: S.macros, presetId: S.presetId, modificado: S.modificado };
     if (S.modo === 'sencillo') { const by = S.params.bypass; S.params = clone(p); S.params.bypass = by; S.macros = Object.assign({}, MACROS0); } // los «ajustes a tu gusto» ya van dentro
     S.presetId = id; S.modificado = false;
-    if (!guardarEstadoAhora()) { Object.assign(S, viejo); lsSet(LS_MIS, antes); refresh(); return null; }
+    if (!guardarEstadoAhora()) { Object.assign(S, viejo); lsSet(LS_MIS, antes); Object.assign(HIST, hist); refresh(); pintarHistorial(); return null; }
     actualizarPresetUI(); refresh(); push();
     return nombre;
   }
@@ -1540,7 +1684,8 @@
     const go = h('button', { class: 'btn primary lg' }, icon('download'), 'Exportar');
     let enMarcha = false, parar = false;
     const cerrarBtn = h('button', { class: 'btn', onclick: () => { if (!enMarcha) { m.close(); return; } parar = true; cerrarBtn.disabled = true; progTxt.textContent = 'Cancelando…'; RenderVox.cancelar(); } }, 'Cerrar');
-    const body = h('div', { class: 'stack' },
+    const act = S.tomas[S.tomaSel], otra = S.tomas.includes(S.cons) && act !== S.cons ? h('div', { class: 'callout' }, 'Ahora suena «' + act.nombre + '», y eso es lo que se exporta. ', h('button', { class: 'btn sm', onclick: () => { if (enMarcha) return; elegirToma(S.tomas.indexOf(S.cons)); otra.replaceChildren('Se exporta tu CONSOLIDADO.'); } }, 'Usar el CONSOLIDADO')) : null;
+    const body = h('div', { class: 'stack' }, otra,
       h('div', { class: 'field' }, h('label', null, 'Qué exportar'), que.el),
       h('div', { class: 'field' }, h('label', null, 'Formato'), forma.el),
       h('div', { class: 'field' }, h('label', null, 'Volumen final (solo mezcla completa)'), obj.el),
@@ -1567,14 +1712,16 @@
     });
   }
   async function exportar(o) {
+    const basta = () => { if (o.cancelada && o.cancelada()) throw RenderVox.cancelado(); };
     const sr = motor.sr; let chans, rend = null, info = '', p = efectivos(); delete p._delante; p.bypass = false;
     if (o.que !== 'voz' && o.que !== 'seca') { p.voz.solo = false; p.voz.mute = false; p.base.mute = false; }
-    if (o.que !== 'seca' && S.params.afinador.on) { o.onProgress(0.01, 'Afinando tu voz…'); await afinadoListo(); }
+    if (o.que !== 'seca' && S.params.afinador.on) { o.onProgress(0.01, 'Afinando tu voz…'); let listo = false; const p0 = afinadoListo().finally(() => { listo = true; }); while (!listo) { basta(); await Promise.race([p0, new Promise((r) => setTimeout(r, 150))]); } }
+    basta();
     if (o.que === 'seca') { if (!motor.toma) throw new Error('No hay voz grabada.'); chans = motor.vozSeca(); }
     else {
       const voz = o.que === 'voz'; if (voz && !motor.toma) throw new Error('No hay voz grabada.');
       const mp3 = o.formato.startsWith('mp3') ? 0.8 : 0.95; // lo que ocupa la mezcla en la barra (el resto, guardar el archivo)
-      rend = await motor.renderTodo({ params: p, modo: voz ? 'voz' : 'mezcla', objetivo: voz ? null : o.objetivo, picoReal: true, onProgress: (f, txt) => o.onProgress(f * mp3, txt) });
+      rend = await motor.renderTodo({ params: p, modo: voz ? 'voz' : 'mezcla', objetivo: voz ? null : o.objetivo, picoReal: true, cancelada: o.cancelada, onProgress: (f, txt) => o.onProgress(f * mp3, txt) });
       chans = rend.chans; if (rend.encendido) info += 'Se ha encendido el limitador para llegar al volumen final. ';
     }
     if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
@@ -1583,7 +1730,7 @@
     if (o.formato.startsWith('mp3')) {
       let mc = chans, msr = sr;
       if (sr > 48000) { o.onProgress(0.8, 'Pasando a 48 kHz para el MP3…'); mc = await motor.remuestrear(chans, sr, 48000); msr = 48000; }
-      blob = await Exportar.mp3(mc, msr, +o.formato.split('-')[1], (f) => o.onProgress(0.8 + f * 0.2, 'Creando el MP3…')); ext = 'mp3';
+      blob = await Exportar.mp3(mc, msr, +o.formato.split('-')[1], (f) => o.onProgress(0.8 + f * 0.2, 'Creando el MP3…'), o.cancelada); ext = 'mp3';
     }
     else { blob = Exportar.wav(chans, sr, o.formato === 'wav16' ? 16 : 24); ext = 'wav'; }
     if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
@@ -1640,17 +1787,21 @@
       paso('m3', 'Carga la base.', 'Botón <b>Cargar base</b> o arrastra el archivo a la ventana. El tempo (BPM) se detecta solo.'),
       ...(window.QuitaVoz && QuitaVoz.visible ? [paso('m3b', 'Quita la voz de la canción (opcional).', 'Si tu canción lleva voz, pulsa <b>Quitar la voz de la canción</b>: te queda la música como base. Se hace en tu dispositivo y la canción no se sube a ningún sitio. La primera vez descarga hasta 84 MB. También quita los coros. Con el mismo botón puedes <b>volver a la canción original</b> o <b>poner la pista sin voz</b> hasta que cierres o recargues la página.')] : []),
       paso('m4', 'Graba.', 'Botón <b>●</b> o <b>Grabar</b>. Elige el micro, mira que la barra no toque el rojo y pulsa <b>Empezar a grabar</b>. Hay cuenta atrás de 1 compás. Para parar: <b>■</b> o barra espaciadora.', 'si la barra se queda en verde muy flojo, sube la ganancia de tu interfaz; si toca el rojo, bájala.'),
-      paso('m5', 'Haz varias tomas y quédate con la mejor.', 'Cada grabación es una toma nueva. Elige la buena en la lista (la principal). Las demás puedes marcarlas como <b>Coro</b>: suenan con la principal, cada una con su volumen y su lado. Para grabar solo un trozo, pon el cursor en el visor y elige «Desde el cursor».'),
+      paso('m5', 'Haz varias tomas y quédate con la mejor.', 'Cada grabación es una toma nueva. Elige la buena en la lista (la principal). Las demás puedes marcarlas como <b>Coro</b>: suenan con la principal, cada una con su volumen y su lado.'),
+      paso('m5b', 'Graba una sola frase sin cambiar el resto.', 'Arrastra en la regla del visor para marcar la frase y pulsa <b>●</b>. Con <b>Solo el trozo marcado</b> empieza y para sola. <b>Oír 4 s antes</b> te mete en la canción con tu voz de antes. <b>Guardarla aparte</b> deja igual lo que suena.', 'al terminar se abren las pistas con la frase nueva elegida. Si te gusta, pulsa <b>Al consolidado</b>.'),
+      paso('m5c', 'Junta lo mejor en CONSOLIDADO.', 'Botón <b>Editar clips</b>, debajo del visor. <b>Arrastra</b> a CONSOLIDADO lo que te guste o elige el clip y pulsa <b>Al consolidado</b>. Con <b>Marcar trozo</b> eliges solo una parte de una toma. Con <b>Copiar mi voz</b> empiezas con la voz que suena y cambias solo algunas frases. Grabar nunca cambia el CONSOLIDADO. Los bordes de cada clip recortan o recuperan audio, y puedes cortar, mover, duplicar, borrar y cambiar el volumen y los fundidos. Todo se puede <b>deshacer</b> mientras no cierres la página, y tus grabaciones no se tocan. Con <b>Oír</b> eliges qué pista suena.', 'se exporta la pista que pone <b>Suena</b>. Si no es el CONSOLIDADO, la ventana de exportar te avisa. En el móvil, toca primero el clip y luego arrástralo.'),
+      paso('m5d', 'Escúchate en directo (opcional).', 'Botón de los <b>auriculares</b>, arriba. Te oyes con el menor retraso posible, estés grabando o no, con tu volumen y un poco de reverb que no se graban. Siempre con auriculares: con altavoces pita (si lo detecta, se apaga solo). Al grabar puedes elegir <b>Directo</b> o <b>Con mis efectos</b>, que tiene más retraso.', 'mira el retraso aproximado: hasta 30 ms se canta bien. Con Bluetooth es mucho mayor. Si tu interfaz tiene escucha directa, es mejor usarla.'),
       h('h3', null, '3 · Mezcla'),
       paso('m6', 'Elige estilo y escucha.', 'Al grabar se hace sola la <b>mezcla automática</b> (nivel, barro, resonancias, eses y volumen frente a la base). Cambia de estilo mientras suena. Los estilos de Áleran dejan tu voz <b>metida en la pista</b>, como en un disco, con los efectos floreciendo entre frases; casi todos llevan el <b>vocal rider</b>, que sube solo las frases que cantas más flojas.', 'lee «Lo que he ajustado»: te explica qué ha hecho con tu voz.'),
       paso('m6b', 'Afina tu voz (opcional).', 'Perilla <b>Afinación</b> en «Ajustes a tu gusto»: 0 % = apagada. Al soltarla, EpicStudio analiza tu toma entera y en un momento suena afinada (no es en directo). Lleva el centro de cada nota a su sitio respetando tu vibrato y tus deslizamientos, y afina respecto a la <b>base</b>. 30–60 % suena natural; 100 % deja las notas clavadas. En el modo avanzado (<b>1 · Voz → Afinador</b>) eliges la velocidad y la escala de la canción.', 'compara con <b>Bypass</b>: la voz debe sonar igual de natural, solo más afinada. Si oyes voz «robótica», baja la Cantidad o la Velocidad. Si la tarjeta dice que tu toma entera estaba más alta o más baja que la base, puede que grabaras con la base en otra afinación.'),
       paso('m7', 'Retoca a tu gusto.', '<b>Realce</b> (voz de radio: densa y siempre delante), voz delante, brillo, cuerpo, compresión, reverb, eco y <b>anchura</b>. Reverb y eco van en paralelo: tu voz seca no se toca, solo se suma más efecto. Doble clic en una perilla la deja como estaba.', 'si quieres mucho efecto pegado a la voz, en el modo avanzado baja el <b>ducking</b> del delay y de la reverb: el ducking aparta el efecto mientras cantas y lo deja sonar en los huecos.'),
       paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Grabación con móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
       h('h3', null, '4 · Exporta y comparte'),
-      paso('m9', 'Exporta.', 'Botón <b>Exportar</b>: mezcla completa, solo tu voz con efectos o tu voz sin tocar; WAV o MP3; y el volumen final (Streaming −14 LUFS para Spotify/YouTube).', 'al terminar verás el volumen (LUFS) y el pico más alto. Con un «Volumen final» elegido, el pico nunca pasa de −1 dB.'),
-      paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar preset</b> lo guarda en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
+      paso('m9', 'Exporta.', 'Botón <b>Exportar</b>: mezcla completa, solo tu voz con efectos o tu voz sin tocar; WAV o MP3; y el volumen final (Streaming −14 LUFS para Spotify/YouTube).', 'al terminar verás el volumen (LUFS) y el pico más alto. Con un «Volumen final» elegido, el pico nunca pasa de −1 dB. Lo que tarda depende del equipo: cierra otros programas y videollamadas. El WAV es más rápido que el MP3.'),
+      paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar ajustes</b> o <b>Guardar preset</b>: ponle un nombre nuevo o elige uno tuyo para <b>sobrescribirlo</b>. Ahí mismo puedes renombrar y borrar tus presets. Se guardan en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
       h('h3', null, 'Atajos'),
-      h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · rueda sobre una perilla: mover · <b>Mayús</b> + arrastrar: ajuste fino.' }),
+      h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · <b>Mayús</b> + arrastrar una perilla: ajuste fino.' }),
+      h('p', { html: 'Con las pistas abiertas: <b>S</b> cortar · <b>C</b> al consolidado · <b>D</b> duplicar · <b>Suprimir</b> borrar · <b>Ctrl + rueda</b> acercar · <b>Ctrl+Z / Ctrl+Y</b> deshacer y rehacer. Si haces clic en las pistas: <b>← →</b> cambian de clip y <b>Alt + ← →</b> lo mueven 10 ms.' }),
       h('h3', null, 'Si algo falla'),
       h('p', { html: '· <b>Quiero empezar otra canción:</b> pulsa «Nueva canción», arriba. Borra la base, las tomas y los ajustes de la canción actual; tus presets se quedan. Exporta antes lo que quieras guardar.<br>· <b>No se oye nada:</b> mira el volumen del sistema y que la pestaña no esté silenciada.<br>· <b>No me deja usar el micro:</b> candado de la barra de direcciones → Micrófono → Permitir.<br>· <b>Mi voz va retrasada:</b> calibra (Audio) o mueve la toma en Tomas (modo avanzado).<br>· <b>Se oye entrecortado:</b> cierra otras pestañas y apaga «Escucharme con los efectos».<br>· <b>He perdido mi trabajo:</b> la sesión se guarda sola en este navegador; si borras los datos del navegador, se pierde. Exporta lo importante.' }));
     const guia = construirGuia();
@@ -1686,6 +1837,10 @@
     ['g25', 'Realce y brillo', 'En el avanzado, con la mezcla automática hecha, enciende y apaga el Realce. ¿La banda «Aire» de la EQ baja al encenderlo y vuelve al apagarlo (sin brillo de más)?'],
     ['g26', 'Modo avanzado ordenado', 'Pasa por las 5 etapas en tu pantalla y en el móvil. ¿Las tarjetas encajan sin huecos? ¿Encuentras lo que buscas? Abre «Más ajustes» en alguna y prueba «Ver todo».'],
     ['g27', 'Compresor en directo', 'Dale play y mira la gráfica de los compresores: ¿la bola recorre la curva y se ve cuánto comprime?'],
+    ['g34', 'Grabar una frase', 'Marca una frase en la regla y grábala con «Oír 4 s antes» y «Guardarla aparte». ¿Entras a tiempo, para sola y sigue sonando tu voz de antes?'],
+    ['g35', 'CONSOLIDADO y clips', 'Lleva frases de varias tomas a CONSOLIDADO. Corta, mueve, recorta, deshaz y recarga la página. ¿Se oyen limpias las uniones y vuelve todo igual? Pruébalo también en el móvil.'],
+    ['g36', 'Escucharme', 'Con auriculares de cable, enciende el botón de los auriculares. ¿El retraso te deja cantar a gusto? ¿Al grabar con «Directo» la toma cae a tiempo?'],
+    ['g37', 'Exportar y presets', 'Exporta una canción entera en WAV y en MP3: ¿cuánto tarda? Guarda un preset, cámbiale el nombre y sobrescríbelo. ¿Algún error?'],
     ['g31', 'Afinador', 'Con una toma cargada, sube «Afinación» (modo sencillo) al 50 % y suelta: en un momento suena afinada. ¿Suena natural, sin voz robótica? ¿El vibrato sigue igual? Prueba 100 % y compara con Bypass. Exporta y comprueba que la exportación suena afinada.'],
     ['g28', 'Coros', 'Graba dos o más tomas. Deja una como principal y pulsa «Coro» en otra. ¿Suenan juntas? Mueve su Volumen y Panorama mientras suena. En «5 · Mezcla → Coros», ¿Más reverb los mete al fondo? ¿Se exportan?'],
     ['g29', 'Pista (base)', 'En «5 · Mezcla → Pista», enciéndela y baja los Medios o los Graves. ¿La base cambia y tu voz se entiende mejor? ¿Se exporta así?'],
@@ -1708,50 +1863,212 @@
     return wrap;
   }
   function acercaDe() {
+    const copias = listaCopias();
     modal({ title: 'EpicStudio Lite', sub: 'Versión ' + VERSION + ' · Áleran Vocals', body: h('div', { class: 'stack' },
-      h('img', { src: 'assets/aleran_logo.png', alt: 'Áleran Vocals', style: { width: '220px', alignSelf: 'center' } }),
+      h('img', { src: 'assets/aleran_logo.png', alt: 'Áleran Vocals', style: { width: '220px', alignSelf: 'center' } }), copias,
       h('p', { class: 'dim' }, 'La versión web de EpicStudio para los alumnos de Áleran. Todo el procesado (compresores, ecualizador, de-esser, saturación, reverb, delay, limitador y medidor de sonoridad) está escrito desde cero y funciona dentro de tu navegador: tu voz no sale de tu ordenador.'),
       h('p', { class: 'faint', style: { fontSize: '12px' } }, 'Uso exclusivo para alumnos de Áleran Vocals. Codificador MP3: LAME (lamejs, LGPL). Tipografías Inter, Cinzel y JetBrains Mono (OFL).' + (window.QuitaVoz && QuitaVoz.visible ? ' Quitar la voz: Demucs, modelo htdemucs_6s, de Alexandre Défossez, Simon Rouard y colaboradores (Meta AI): «Hybrid Transformers for Music Source Separation» (ICASSP 2023) y «Hybrid Spectrogram and Waveform Source Separation» (ISMIR 2021). Código de Demucs: MIT. Versión para navegador: AudioWeb. Motor: ONNX Runtime Web, de Microsoft (MIT).' : ''))) });
   }
 
   // ───────────────────────── sesión (IndexedDB) ─────────────────────────
   const DB = { name: 'voxstudio-lite', store: 'sesion' };
-  function idb() { return new Promise((res, rej) => { const r = indexedDB.open(DB.name, 1); r.onupgradeneeded = () => r.result.createObjectStore(DB.store); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-  let sesT = 0;
-  async function guardarSesionYa() {
-    clearTimeout(sesT);
-    const db = await idb();
-    const base = motor.base ? { nombre: S.baseNombre || '', sr: motor.base.sampleRate, ch: [...Array(motor.base.numberOfChannels)].map((_, c) => motor.base.getChannelData(c)) } : null;
-    const tomas = S.tomas.map((t) => ({ nombre: t.nombre, inicio: t.inicio, sr: t.buffer.sampleRate, d: t.buffer.getChannelData(0), fecha: t.fecha, coro: !!t.coro, cVol: t.cVol, cPan: t.cPan }));
-    await new Promise((res, rej) => { const tx = db.transaction(DB.store, 'readwrite'); tx.objectStore(DB.store).put({ base, tomas, tomaSel: S.tomaSel }, 'actual'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort')); }).finally(() => db.close());
+  // la versión nueva usa 'actual2': una pestaña antigua (v1.31 o anterior) solo conoce 'actual' y no puede pisarla
+  const ACT = 'actual2', VIEJA = 'actual';
+  function idb() {
+    return new Promise((res, rej) => {
+      let tarde = false; const t = setTimeout(() => { tarde = true; rej(new Error('El almacén del navegador no responde')); }, 10000), fin = (f) => { clearTimeout(t); f(); };
+      const r = indexedDB.open(DB.name, 1); r.onupgradeneeded = () => r.result.createObjectStore(DB.store);
+      r.onsuccess = () => { if (tarde) r.result.close(); else fin(() => res(r.result)); }; r.onerror = () => fin(() => rej(r.error));
+    });
   }
-  function guardarSesion() {
-    clearTimeout(sesT);
-    sesT = setTimeout(async () => {
-      try { await guardarSesionYa();
-      } catch (e) { console.warn('No se pudo guardar la sesión', e); if (e && e.name === 'QuotaExceededError') toast('El navegador no tiene espacio para guardar la sesión. Exporta tu trabajo.', 'warn'); }
-    }, 1200);
+  // Cada grabación y la base van en su propio registro («audio:…»); 'actual' solo dice cómo se juntan. Así un corte no vuelve a escribir
+  // el audio. Reglas para no perder NUNCA una grabación:
+  //  · No se guarda nada hasta haber terminado de abrir la sesión anterior (SES.lista).
+  //  · El audio guardado no se reescribe: si el equipo va a otra frecuencia, lo remuestreado es solo una copia de trabajo (INFO dice cuál es su original).
+  //  · Solo trabaja una pestaña. Si aun así otra ha guardado algo (rev distinta), o la sesión no se abrió bien, lo que había pasa a una copia de seguridad.
+  //  · Cada guardado es una sola operación: o entra entero, o se queda lo de antes.
+  const SES = { ok: false, rev: null, firma: null, recargando: false, copiar: '', ver: 0, hecho: 0, cola: Promise.resolve(), fin: false };
+  SES.lista = new Promise((r) => { SES.abrir = () => { SES.ok = true; r(); }; });
+  let sesT = 0, sesCuando = 0; const INFO = new WeakMap(); // buffer → { k: registro de su audio, orig: { sr, ch } que aún no se ha guardado }
+  const infoDe = (b, sr) => { let x = INFO.get(b); if (!x) { x = { k: 'audio:' + Clips.id('a') + '@' + (sr || b.sampleRate), orig: null }; INFO.set(b, x); } return x; };
+  const clavesDe = (d) => (d && d.v === 2 ? [d.base && d.base.k, ...(d.fuentes || []).map((f) => f.k)].filter(Boolean) : []);
+  const tieneAlgo = (d) => !!d && !!(d.base || (d.tomas || []).length);
+  // para saber si la sesión antigua que se abrió sigue siendo la misma
+  const firma = (d) => (d ? JSON.stringify([d.base && [d.base.nombre, d.base.sr, d.base.ch && d.base.ch[0].length], (d.tomas || []).map((t) => [t.nombre, t.inicio, t.fecha, t.coro, t.d && t.d.length])]) : '');
+  function meterCopia(os, copias, d, motivo, hay) { // dentro de una operación abierta; hay = todas las claves guardadas
+    const c = { id: Clips.id('s'), fecha: Date.now(), motivo, claves: d.v === undefined || d.v === 2 ? clavesDe(d) : hay.filter((k) => String(k).startsWith('audio:')), que: ((d.base && d.base.nombre) || 'Sin base') + ' · ' + (d.tomas || []).length + ' pistas' };
+    os.put(d, 'copia:' + c.id); copias.push(c); os.put(copias, 'copias'); return c;
   }
+  async function escribirSesion() {
+    const ver = SES.ver; limpiarFuentes();
+    const audios = new Map(), poner = (b) => { const x = infoDe(b); audios.set(x.k, [b, x]); return x.k; };
+    const fuentes = [...new Set(S.tomas.flatMap((t) => t.clips.map((c) => c.f)))].map((f) => ({ id: f, nombre: FU.get(f).nombre, k: poner(FU.get(f).buffer) }));
+    const base = motor.base ? { nombre: S.baseNombre || '', k: poner(motor.base) } : null;
+    // una pista que no se ha tocado conserva sus clips tal como estaban guardados (con su frecuencia): abrir en otro equipo no los redondea
+    const tomas = S.tomas.map((t) => Object.assign({ nombre: t.nombre, cons: !!t.cons, fecha: t.fecha, coro: !!t.coro, cVol: t.cVol, cPan: t.cPan }, t.leido && t.leido.de === t.clips ? { clips: t.leido.clips, sr: t.leido.sr } : { clips: t.clips, sr: motor.sr }));
+    const actual = { v: 2, rev: Clips.id('r'), sr: motor.sr, base, fuentes, tomas, tomaSel: S.tomaSel }, copiar = SES.copiar;
+    // no se borra el audio que aún puede volver (Deshacer, o la canción original de «Quitar la voz»)
+    const vivas = new Set([...[...FU.values()].map((x) => x.buffer), S.baseQuitada && S.baseQuitada.original, S.baseQuitada && S.baseQuitada.pista].map((b) => b && (INFO.get(b) || {}).k));
+    const db = await idb(); let copia = null;
+    await new Promise((res, rej) => {
+      const tx = db.transaction(DB.store, 'readwrite'), os = tx.objectStore(DB.store); let error = null;
+      tx.oncomplete = () => res(); tx.onerror = (e) => { error = error || e.target.error; }; tx.onabort = () => rej(error || tx.error || new Error('El navegador no ha podido guardar'));
+      const escribe = (todas, copias) => {
+        const hay = new Set(todas), usa = new Set(copias.flatMap((c) => c.claves));
+        for (const [k, [b, x]] of audios) if (!hay.has(k)) os.put(x.orig || { sr: b.sampleRate, ch: [...Array(b.numberOfChannels)].map((_, c) => b.getChannelData(c)) }, k);
+        for (const k of hay) if (String(k).startsWith('audio:') && !audios.has(k) && !usa.has(k) && !vivas.has(k)) os.delete(k);
+        os.put(actual, ACT);
+      };
+      os.getAllKeys().onsuccess = (e0) => { const todas = e0.target.result;
+        os.get('copias').onsuccess = (e1) => { const copias = Array.isArray(e1.target.result) ? e1.target.result : [];
+          os.get(ACT).onsuccess = (e2) => { const ant = e2.target.result, otra = !!ant && (ant.rev || null) !== SES.rev;
+            if (tieneAlgo(ant) && (copiar || otra)) copia = meterCopia(os, copias, ant, copiar || 'La cambió otra pestaña', todas);
+            if (!todas.includes(VIEJA)) { escribe(todas, copias); return; }
+            // queda una sesión con el formato antiguo: si es la que se abrió bien, ya está pasada al nuevo; si no, se guarda como copia
+            os.get(VIEJA).onsuccess = (e3) => { const v = e3.target.result; if (tieneAlgo(v) && (copiar || firma(v) !== SES.firma)) copia = meterCopia(os, copias, v, copiar || 'La cambió otra pestaña', todas); os.delete(VIEJA); escribe(todas, copias); };
+          };
+        };
+      };
+    }).finally(() => db.close());
+    SES.firma = null; SES.rev = actual.rev; if (SES.copiar === copiar) SES.copiar = ''; SES.hecho = Math.max(SES.hecho, ver); for (const [, x] of audios.values()) x.orig = null;
+    if (copia) toast(copia.motivo === 'La cambió otra pestaña' ? 'EpicStudio estaba abierto en <b>otra pestaña</b>. Lo que guardó está a salvo en «Acerca de» → copias. Usa solo una.' : 'La sesión anterior está a salvo en «Acerca de» → copias.', 'warn', 12000);
+  }
+  // los guardados van uno detrás de otro; nunca antes de haber abierto la sesión anterior
+  function guardarSesionYa() {
+    clearTimeout(sesT); sesT = 0; SES.ver++;
+    if (!SES.ok || SES.fin) return Promise.resolve(false);
+    const p = SES.cola.then(escribirSesion);
+    SES.cola = p.then(() => { avisoGuardar.classList.add('hidden'); }, (e) => {
+      console.warn('No se pudo guardar la sesión', e);
+      avisoGuardar.querySelector('span').textContent = (e && e.name === 'QuotaExceededError' ? 'El navegador no tiene espacio' : 'No se ha podido guardar la sesión') + ': exporta tu trabajo antes de cerrar.'; avisoGuardar.classList.remove('hidden');
+    });
+    return p;
+  }
+  const avisoGuardar = h('div', { class: 'callout hidden', role: 'alert', style: { borderColor: 'var(--accent)', margin: '8px 0 0' } }, h('span'), ' ', h('button', { class: 'btn sm', onclick: () => { guardarSesionYa().catch(() => {}); } }, 'Reintentar'));
+  visorBox.appendChild(avisoGuardar);
+  const sinGuardar = () => SES.ok && !SES.fin && SES.hecho < SES.ver;
+  // ya = al momento (una grabación o un archivo nuevo); si no, al rato, pero como mucho 3 s después del primer cambio
+  function guardarSesion(ya) {
+    SES.ver++; if (!SES.ok) return; const t = performance.now(); if (!sesT) sesCuando = t;
+    clearTimeout(sesT); sesT = setTimeout(() => { guardarSesionYa().catch(() => {}); }, ya === true ? 0 : Math.max(0, Math.min(1200, 3000 - (t - sesCuando))));
+  }
+  window.addEventListener('beforeunload', (e) => { if (sinGuardar()) { guardarSesionYa().catch(() => {}); e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && sinGuardar()) guardarSesionYa().catch(() => {}); });
+
+  // una sola pestaña a la vez: la segunda espera a que se cierre la primera
+  function tomarTurno() {
+    const L = navigator.locks, nombre = 'epicstudio-lite-sesion', siempre = () => new Promise(() => {});
+    if (!L || !L.request) return Promise.resolve(); // navegador antiguo: queda la comprobación de «rev» al guardar
+    return new Promise((res) => {
+      L.request(nombre, { ifAvailable: true }, (c) => {
+        if (c) { res(); return siempre(); }
+        let m = null, ya = false;
+        setTimeout(() => { if (!ya) m = modal({ title: 'EpicStudio ya está abierto', icon: 'copy', dismiss: false, body: h('div', { class: 'stack' }, h('p', null, 'Está abierto en otra pestaña o ventana. Para que no se pierda ninguna grabación, solo se puede usar una a la vez.'), h('p', null, 'Vuelve a la otra y cierra esta. O cierra la otra y esta se abrirá sola.')) }); }, 600); // al recargar, la página vieja tarda un instante en soltar el turno
+        L.request(nombre, () => { ya = true; if (m) m.close(); res(); return siempre(); }).catch(() => { ya = true; if (m) m.close(); res(); });
+        return null;
+      }).catch(() => res());
+    });
+  }
+  async function abrirSesion() {
+    await tomarTurno();
+    let m = null; const t = setTimeout(() => { m = modal({ title: 'Recuperando tu sesión…', icon: 'clock', dismiss: false, body: h('p', null, 'Un momento: estoy abriendo tus grabaciones.') }); }, 350);
+    let fallo = null;
+    try { fallo = await recuperarSesion(); } catch (e) { console.warn('No se pudo abrir la sesión', e); fallo = { todo: true }; }
+    clearTimeout(t); if (m) m.close();
+    if (fallo && fallo.todo) {
+      await new Promise((res) => {
+        const w = modal({ title: 'No he podido abrir tu sesión anterior', icon: 'help', dismiss: false, body: h('div', { class: 'stack' },
+          h('p', null, 'No he borrado nada de lo que haya guardado en este navegador. Cierra otros programas y prueba otra vez.'),
+          h('p', null, 'Si sigues sin ella, la guardo como copia de seguridad en «Acerca de», para intentar recuperarla más adelante.'),
+          h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => { SES.copiar = 'No se pudo abrir'; w.close(); res(); } }, 'Seguir sin ella'), h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Probar otra vez'))) });
+      });
+    } else if (fallo && fallo.parte) {
+      SES.copiar = 'Se abrió incompleta';
+      modal({ title: 'Falta parte de tu sesión', icon: 'help', body: h('p', null, 'No he podido abrir: ' + fallo.parte.join(', ') + '. El resto está listo. La sesión completa se guarda como copia de seguridad en «Acerca de»; esta copia tampoco incluye el audio que falte o esté dañado.') });
+    }
+    SES.abrir();
+    if (SES.ver > SES.hecho) guardarSesion();
+  }
+  // devuelve null si todo fue bien, { todo } si no se pudo abrir nada o { parte: [lo que falta] }
   async function recuperarSesion() {
+    let db = null; for (let k = 0; k < 3 && !db; k++) try { if (k) await new Promise((r) => setTimeout(r, 600)); db = await idb(); } catch (e) { console.warn('No se puede abrir el almacén', e); if (/no responde/.test(e && e.message)) break; }
+    if (!db) return { todo: true }; // nunca se sigue como si no hubiera nada guardado
+    const { d, audios, vieja } = await new Promise((res, rej) => {
+      const tx = db.transaction(DB.store, 'readonly'), os = tx.objectStore(DB.store), r = { d: null, audios: new Map() };
+      tx.oncomplete = () => res(r); tx.onabort = () => rej(tx.error || new Error('abort'));
+      const lee = (d) => {
+        r.d = d;
+        for (const k of clavesDe(d)) { const q = os.get(k); q.onsuccess = () => { if (q.result) r.audios.set(k, q.result); }; q.onerror = (x) => { x.preventDefault(); x.stopPropagation(); }; } // un audio ilegible no impide abrir los demás
+      };
+      os.get(ACT).onsuccess = (e) => { if (e.target.result) lee(e.target.result); else os.get(VIEJA).onsuccess = (x) => { r.vieja = !!x.target.result; lee(x.target.result); }; };
+    }).finally(() => db.close());
+    SES.rev = vieja ? null : (d && d.rev) || null;
+    if (!tieneAlgo(d)) return null;
+    if (d.v !== undefined && d.v !== 2) { console.warn('Sesión de una versión más nueva', d.v); return { todo: true }; }
+    await motor.init();
+    const v2 = d.v === 2, falta = [];
+    // a = { sr, ch }: el original. Si va a otra frecuencia, se usa una copia remuestreada y el original no se toca
+    const mk = async (a, k) => {
+      if (!a || !a.ch || !a.ch.length || !a.ch[0].length || !(a.sr > 0)) throw new Error('audio vacío');
+      const ch = a.sr === motor.sr ? a.ch : await motor.remuestrear(a.ch, a.sr, motor.sr), b = motor.ctx.createBuffer(ch.length, ch[0].length, motor.sr);
+      ch.forEach((c, i) => b.copyToChannel(c, i));
+      if (k) INFO.set(b, { k, orig: null }); else infoDe(b, a.sr).orig = a.sr === motor.sr ? null : a;
+      return b;
+    };
+    let base = null; if (d.base) try { base = await mk(v2 ? audios.get(d.base.k) : d.base, d.base.k); } catch (e) { console.warn('Base', e); falta.push('la base «' + (d.base.nombre || '') + '»'); }
+    const fuentes = new Map(), tomas = [], cons = nuevoCons(), malas = new Set(); let sel = null;
+    if (v2) for (const f of d.fuentes || []) try { fuentes.set(f.id, { buffer: await mk(audios.get(f.k), f.k), nombre: f.nombre }); } catch (e) { console.warn('Grabación', f, e); malas.add(f.id); falta.push('la grabación «' + (f.nombre || '') + '»'); }
+    const largos = new Map([...fuentes].map(([f, x]) => [f, x.buffer.length]));
+    for (const [n, t] of (d.tomas || []).entries()) {
+      try {
+        let clips, leido = null;
+        if (v2) { const sr = t.sr || d.sr; clips = Clips.revisar(t.clips, largos, motor.sr / sr); if (!(t.clips || []).some((c) => malas.has(c.f))) leido = { de: clips, clips: t.clips, sr }; }
+        else { const f = Clips.id('f'), b = await mk({ sr: t.sr, ch: [t.d] }); fuentes.set(f, { buffer: b, nombre: t.nombre }); clips = [Clips.entero(f, b.length, t.inicio * motor.sr)]; } // sesión de antes de los clips
+        if (!clips.length) { if (!falta.length) falta.push('la pista «' + t.nombre + '»'); continue; }
+        const x = t.cons && !cons.clips.length ? Object.assign(cons, { clips }) : { id: ++tomaId, nombre: t.nombre, clips };
+        Object.assign(x, { nombre: String(t.nombre || 'Toma'), leido, fecha: t.fecha, coro: !x.cons && !!t.coro, cVol: isFinite(t.cVol) ? D.clamp(+t.cVol, -30, 6) : undefined, cPan: isFinite(t.cPan) ? D.clamp(+t.cPan, -100, 100) : undefined });
+        tomas.push(x); if (n === d.tomaSel) sel = x;
+      } catch (e) { console.warn('Pista', t && t.nombre, e); falta.push('la pista «' + ((t && t.nombre) || n + 1) + '»'); }
+    }
+    if (!base && !tomas.length) return { todo: true };
+    if (S.tocado || recState) { SES.copiar = 'Se empezó otra cosa antes de abrirla'; return null; } // no debería pasar (todo espera a SES.lista): queda como copia
+    for (const [f, x] of fuentes) FU.set(f, x);
+    try { for (const t of tomas) Object.assign(t, componer(t.clips)); } catch (e) { FU.clear(); throw e; }
+    if (base) { motor.base = base; S.baseNombre = d.base.nombre; motor.baseNombre = d.base.nombre; }
+    S.tomas = tomas.sort((a, b) => a.id - b.id); S.cons = cons;
+    if (S.tomas.length) elegirToma(Math.max(0, S.tomas.indexOf(sel))); else pintarTomas();
+    actualizarCabecera(); calcPicos();
+    toast('Sesión recuperada: ' + (base ? 'base «' + escapar(S.baseNombre) + '»' : 'sin base') + ' y ' + S.tomas.length + (S.tomas.length === 1 ? ' pista.' : ' pistas.'), 'ok');
+    if (vieja && !falta.length) SES.firma = firma(d);
+    return falta.length ? { parte: falta } : null;
+  }
+  // ── copias de seguridad («Acerca de»): solo existen si una sesión no se pudo abrir bien o la cambió otra pestaña ──
+  async function conAlmacen(modo, fn) { const db = await idb(); try { return await new Promise((res, rej) => { let r; const tx = db.transaction(DB.store, modo), os = tx.objectStore(DB.store); tx.oncomplete = () => res(r); tx.onabort = () => rej(tx.error || new Error('abort')); fn(os, (v) => { r = v; }); }); } finally { db.close(); } }
+  const leerCopias = () => conAlmacen('readonly', (os, da) => { os.get('copias').onsuccess = (e) => da(Array.isArray(e.target.result) ? e.target.result : []); });
+  async function recuperarCopia(id) { // lo de ahora pasa a ser una copia, y la copia, la sesión
+    const m = modal({ title: 'Recuperando la copia…', icon: 'clock', dismiss: false, body: h('p', null, 'Un momento: la página se recargará sola.') }); // tapa todo: no se puede grabar nada entre medias
+    const volver = () => { SES.fin = SES.recargando = false; m.close(); };
     try {
-      const db = await idb();
-      const d = await new Promise((res, rej) => { const tx = db.transaction(DB.store, 'readonly'); const r = tx.objectStore(DB.store).get('actual'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-      db.close();
-      if (!d || (!d.base && !(d.tomas || []).length)) return;
-      await motor.init();
-      if (S.tocado) return; // el alumno ya ha cargado algo nuevo: no se pisa
-      const mk = async (chs, sr) => { if (sr !== motor.sr) chs = await motor.remuestrear(chs, sr, motor.sr); const b = motor.ctx.createBuffer(chs.length, chs[0].length, motor.sr); chs.forEach((c, i) => b.copyToChannel(c, i)); return b; };
-      const base = d.base ? await mk(d.base.ch, d.base.sr) : null;
-      const tomas = []; for (const t of d.tomas || []) tomas.push({ id: ++tomaId, nombre: t.nombre, inicio: t.inicio, buffer: await mk([t.d], t.sr), fecha: t.fecha, coro: !!t.coro, cVol: isFinite(t.cVol) ? D.clamp(+t.cVol, -30, 6) : undefined, cPan: isFinite(t.cPan) ? D.clamp(+t.cPan, -100, 100) : undefined });
-      if (S.tocado) return;
-      if (base) { motor.base = base; S.baseNombre = d.base.nombre; motor.baseNombre = d.base.nombre; }
-      S.tomas = tomas;
-      if (S.tomas.length) elegirToma(D.clamp(d.tomaSel, 0, S.tomas.length - 1)); else pintarTomas();
-      actualizarCabecera(); calcPicos();
-      toast('Sesión recuperada: ' + (d.base ? 'base «' + escapar(S.baseNombre) + '»' : 'sin base') + ' y ' + S.tomas.length + (S.tomas.length === 1 ? ' toma.' : ' tomas.'), 'ok');
-    } catch (e) { console.warn('Sin sesión anterior', e); }
+      await guardarSesionYa(); SES.fin = true; await SES.cola;
+      await conAlmacen('readwrite', (os) => { os.get('copias').onsuccess = (e0) => { let copias = e0.target.result || []; os.get('copia:' + id).onsuccess = (e1) => { const d = e1.target.result; if (!d) { os.transaction.abort(); return; }
+        os.getAllKeys().onsuccess = (ek) => { os.get(ACT).onsuccess = (e2) => { copias = copias.filter((c) => c.id !== id); if (tieneAlgo(e2.target.result)) meterCopia(os, copias, e2.target.result, 'Al recuperar otra copia', ek.target.result); else os.put(copias, 'copias'); os.delete('copia:' + id); os.put(d, ACT); }; }; }; }; });
+      SES.recargando = true; location.reload(); setTimeout(volver, 8000); // si la recarga no llega, se puede seguir y se vuelve a guardar
+    } catch (e) { volver(); errorAudio(e); }
+  }
+  async function borrarCopia(id) { await conAlmacen('readwrite', (os) => { os.get('copias').onsuccess = (e) => { const l = (e.target.result || []).filter((c) => c.id !== id); if (l.length) os.put(l, 'copias'); else os.delete('copias'); os.delete('copia:' + id); }; }); await guardarSesionYa(); } // el guardado suelta los audios que ya no usa nadie
+  function listaCopias() {
+    const el = h('div', { class: 'stack' });
+    const pinta = async () => {
+      const l = await leerCopias(); el.replaceChildren(); if (!l.length) return;
+      el.append(h('div', { class: 'caps' }, 'Copias de seguridad'), h('div', { class: 'tip' }, 'Son sesiones que no se abrieron bien o que cambió otra pestaña. «Nueva canción» no las borra.'), h('div', { class: 'list' }, l.slice().reverse().map((c) => h('div', { class: 'item' },
+        h('div', { class: 'grow' }, h('div', { class: 'nm' }, c.que), h('div', { class: 'meta' }, new Date(c.fecha).toLocaleString('es-ES') + ' · ' + c.motivo)),
+        h('button', { class: 'btn sm', onclick: async () => { if (!grabando() && await UI.confirmar({ title: 'Recuperar esta copia', texto: 'Se abrirá esta sesión. La que tienes ahora pasa a ser una copia de seguridad. Los ajustes de mezcla que no hayas guardado se pierden.', ok: 'Recuperar' })) recuperarCopia(c.id).catch(errorAudio); } }, 'Recuperar'),
+        h('button', { class: 'btn sm iconbtn ghost', 'aria-label': 'Borrar la copia', onclick: async () => { if (await UI.confirmar({ title: 'Borrar la copia', texto: '¿Borrar esta copia de seguridad y las grabaciones que solo estén en ella? No se puede deshacer.', ok: 'Borrar' })) { await borrarCopia(c.id); pinta().catch(() => {}); } } }, icon('trash'))))));
+    };
+    pinta().catch(() => {}); return el;
   }
   async function empezarDeCero() {
+    await SES.lista;
     if (grabando() || document.querySelector('.modal')) return;
     const seguro = await UI.confirmar({ title: 'Nueva canción', icon: 'plus', ok: 'Empezar de cero',
       texto: 'Se borran de este navegador la base, todas las tomas y los ajustes de esta canción, también los de «Guardar ajustes». No se puede deshacer. Tus presets se conservan.' });
@@ -1761,7 +2078,7 @@
     clearTimeout(afT); AF.ref = AF.refDe = AF.refProm = null; AF.error = '';
     motor.stop(); motor.seek(0); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
     motor.base = null; motor.baseNombre = ''; S.baseNombre = ''; S.baseQuitada = null; selBases.set('');
-    motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1;
+    motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.cons = nuevoCons(); FU.clear(); editor.reiniciar();
     S.auto = null; S.autoExtra = null; S.bpmManual = false; for (const k of Object.keys(S.macros)) S.macros[k] = 0;
     // ajustes limpios: el mismo estilo, sin nada de la voz ni de la canción anterior
     const pr = presetPorId(S.presetId) || PRESETS[0], d = D.defaultParams(); if (pr) S.presetId = pr.id;
@@ -1811,25 +2128,27 @@
     }
     if (m === 'sencillo') S.params.bypass = false;
     S.modo = m;
-    content.replaceChildren(visorBox, m === 'sencillo' ? simple : adv);
+    content.replaceChildren(visorBox, editor.el, m === 'sencillo' ? simple : adv);
     refresh(); push(); pintarTomas(); calcPicos(); guardarEstado(); pintarQuitaVoz();
     window.scrollTo({ top: 0 });
   }
 
   // ───────────────────────── teclado ─────────────────────────
   document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return; // ya lo ha usado una perilla u otro control
     if (document.querySelector('.modal')) return;
     if (e.target.closest && e.target.closest('input, textarea, select, .modal')) return;
     if (e.target.closest && e.target.closest('[role="switch"], button') && (e.code === 'Space' || e.key === 'Enter')) return; // el interruptor o botón usa su propia tecla
     if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) rehacer(); else deshacer(); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); rehacer(); return; }
+    if (editor.tecla(e)) { e.preventDefault(); return; }
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); abrirGrabacion(); }
+    else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); abrirGrabacion(); }
     else if (e.key === 'Home') { if (!grabando()) motor.seek(0); }
   });
   // el navegador puede suspender el audio al cambiar de pestaña en móviles
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && motor.ctx && motor.ctx.state === 'suspended' && motor.playing) motor.ctx.resume(); });
-  window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { calcPicos(); dibujarEq(); dibujarCurvas(); }, 120); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && motor.ctx && motor.ctx.state === 'suspended' && (motor.playing || motor.mon)) motor.ctx.resume(); if (!document.hidden && motor.mon) motor.mon.revisa(); });
+  window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { calcPicos(); editor.medir(); dibujarEq(); dibujarCurvas(); }, 120); });
   window.addEventListener('beforeunload', (e) => { if (recState || quitaTrabajando) { e.preventDefault(); e.returnValue = ''; } });
 
   // ───────────────────────── arranque ─────────────────────────
@@ -1848,15 +2167,22 @@
     if ((window.VOX_BASES_ALERAN || []).length) selBases.fill([{ v: '', label: 'Elegir…' }].concat(window.VOX_BASES_ALERAN.map((b, i) => ({ v: String(i), label: b.nombre }))));
     sincObjetivo();
     cambiarModo(S.modo);
-    pintarTomas(); actualizarCabecera();
+    pintarTomas(); actualizarCabecera(); if (lsGet('voxlite.editor', false) === true) abrirEditor(true);
     requestAnimationFrame(frame);
-    motor.init().then(() => { motor.setParams(efectivos()); recuperarSesion(); }).catch(errorAudio);
+    (async () => {
+      for (;;) { // sin audio no se puede abrir la sesión: se explica y se puede reintentar (nada se guarda mientras tanto)
+        try { await motor.init(); break; } catch (e) {
+          console.error(e);
+          await new Promise((res) => { const w = modal({ title: 'No he podido arrancar el audio', icon: 'help', dismiss: false, body: h('div', { class: 'stack' }, h('p', null, e.message || String(e)), h('p', null, 'No he borrado nada de lo que haya guardado en este navegador. Cierra otros programas que usen el sonido y prueba otra vez.'), h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => { w.close(); res(); } }, 'Probar otra vez'))) }); });
+        }
+      }
+      motor.setParams(efectivos()); await abrirSesion(); leerHash();
+    })().catch(errorAudio);
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* opcional */ }
-    leerHash();
     window.addEventListener('hashchange', leerHash);
     clearTimeout(saveT); HIST.ultimo = foto(); HIST.guardado = HIST.ultimo; pintarHistorial();
     // ganchos para las pruebas automáticas
-    window.VoxApp = { S, motor, efectivos, refresh, push, nuevaToma, ponerBase, mezclaAuto, exportar, elegirPreset, cambiarModo, empezarGrabacion, pararGrabacion, recibirPreset, cambiarAB, guardarSesion, get recState() { return recState; } };
+    window.VoxApp = { S, motor, efectivos, refresh, push, nuevaToma, ponerBase, mezclaAuto, exportar, elegirPreset, cambiarModo, empezarGrabacion, pararGrabacion, recibirPreset, cambiarAB, guardarSesion, guardarSesionYa, SES, leerCopias, recuperarCopia, borrarCopia, editor, editar, abrirEditor, deshacer, rehacer, FU, HIST, get recState() { return recState; } };
   }
   arrancar();
 })();

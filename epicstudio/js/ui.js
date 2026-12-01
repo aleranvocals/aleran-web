@@ -52,6 +52,12 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+    cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 8L20 19M8.5 16L20 5"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>',
+    star: '<path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.1 1.2-6.2L3 9.6l6.3-.8z"/>',
+    zoomin: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/>',
+    zoomout: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/>',
+    ancho: '<path d="M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   };
   const icon = (n) => {
@@ -164,8 +170,9 @@
     track.addEventListener('pointerdown', (e) => { dn = true; track.setPointerCapture(e.pointerId); fromX(e); });
     track.addEventListener('pointermove', (e) => { if (dn) fromX(e); });
     track.addEventListener('pointerup', () => { dn = false; if (o.onEnd) o.onEnd(value); });
-    track.addEventListener('dblclick', () => set(o.def, true));
-    track.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); set(m.from(clamp01(m.to(value) + d * 0.02)), true); } });
+    track.addEventListener('pointercancel', () => { if (dn && o.onEnd) o.onEnd(value); dn = false; });
+    track.addEventListener('dblclick', () => { set(o.def, true); if (o.onEnd) o.onEnd(value); });
+    track.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); const antes = value; set(m.from(clamp01(m.to(value) + d * 0.02)), true); if (value === antes && o.step) set(value + d * o.step, true); if (o.onEnd) o.onEnd(value); } });
     draw();
     return { el, set: (v) => set(v, false), get: () => value };
   }

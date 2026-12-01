@@ -186,6 +186,41 @@ option, optgroup { background: #241b1b; color: var(--text); }
 .bar .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #6a2a2b, #b9635e); border-right: 2px solid var(--copperHi); }
 .bar .txt { position: absolute; left: 8px; top: 0; bottom: 0; display: flex; align-items: center; font: 600 11px var(--mono); color: #fff; text-shadow: 0 1px 2px #000; }
 
+/* ── editor de clips ── */
+.edpanel { padding: 10px; margin-bottom: 12px; }
+.edbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.edbar .grow { flex: 1; }
+.edtrans { display: flex; gap: 6px; }
+.edbar .tbtn { width: 34px; height: 34px; }
+.edbar .btn:disabled { opacity: 0.4; cursor: default; }
+.edpistas { display: grid; grid-template-columns: 148px minmax(0, 1fr); border: 1px solid #000; border-radius: 9px; overflow: hidden; background: var(--well); }
+.edcab { border-right: 1px solid #000; background: var(--panel); min-width: 0; }
+.edh { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--stroke); border-left: 3px solid transparent; overflow: hidden; }
+.edh:first-child { border-bottom: 0; }
+.edh .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 12px; }
+.edh .btn { flex: none; padding: 0 8px; }
+.edh.base .nm { color: var(--copper); } .edh.rec .nm { color: #ff828a; }
+.edh.cons { flex-direction: column; align-items: flex-start; justify-content: center; }
+.edh.cons .nm { flex: none; max-width: 100%; color: var(--amber); letter-spacing: 0.04em; }
+.edh.suena { border-left-color: var(--accent); background: var(--panelHi); }
+.edh.cons.suena { border-left-color: var(--amber); }
+.edcaja { overflow-x: auto; overflow-y: hidden; min-width: 0; }
+.edlargo { position: relative; }
+.edlargo canvas { position: sticky; left: 0; display: block; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.edlargo canvas:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.edclip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.edpista { margin-top: 8px; min-height: 18px; }
+@media (max-width: 720px) {
+  .edpistas { grid-template-columns: 96px minmax(0, 1fr); }
+  .edh { flex-direction: column; align-items: flex-start; justify-content: center; padding: 0 6px; gap: 3px; }
+  .edh .nm { flex: none; max-width: 100%; font-size: 11px; }
+  .edh.cons .nm { letter-spacing: 0; font-size: 10.5px; }
+  .edh .btn.sm { height: 32px; font-size: 10.5px; padding: 0 7px; }
+  .edbar .tbtn { width: 40px; height: 40px; } .edbar .btn.sm { height: 40px; min-width: 40px; } .edbar .seg button { height: 36px; }
+  .edbar .btn.sm .lbltxt { display: inline; }
+  .edclip { grid-template-columns: 1fr; }
+}
+
 /* ── visor de la canción ── */
 .visor { position: relative; height: 128px; overflow: hidden; }
 .visor canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -303,9 +338,11 @@ option, optgroup { background: #241b1b; color: var(--text); }
   .card.w2 { grid-column: span 1; }
   .cards { grid-template-columns: 1fr; }
 }
-@media (max-width: 1120px) {
+@media (max-width: 1560px) { .topbar .compacto .lbltxt { display: none; } }
+@media (max-width: 1400px) {
   .topbar { flex-wrap: wrap; row-gap: 6px; }
 }
+@media (max-width: 960px) { .subbar { flex-wrap: wrap; } }
 @media (max-width: 720px) {
   .topbar { flex-wrap: wrap; position: static; gap: 6px; padding: 8px; }
   .topbar .btn { height: 34px; padding: 0 10px; }
