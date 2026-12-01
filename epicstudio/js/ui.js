@@ -253,6 +253,16 @@
     });
   }
 
+  // Pregunta de sí o no en una ventana propia. NO usar confirm(): hay navegadores que lo bloquean y contestan «no» sin enseñar nada.
+  function confirmar(o) {
+    return new Promise((res) => {
+      const no = h('button', { class: 'btn', onclick: () => m.close() }, 'Cancelar');
+      const m = modal({ title: o.title, icon: o.icon, body: h('div', null, h('p', { style: { margin: '0 0 14px' } }, o.texto),
+        h('div', { class: 'foot' }, no, h('button', { class: 'btn primary', onclick: () => { res(true); m.close(); } }, o.ok || 'Aceptar'))), onClose: () => res(false) });
+      setTimeout(() => no.focus(), 30); // Intro no borra nada sin querer
+    });
+  }
+
   // ── ayuda en la barra de estado ──
   function bindHelp(statusEl, defText) {
     let cur = null;
@@ -273,5 +283,5 @@
     return { g, w: r.width, h: r.height };
   }
 
-  window.UI = { h, icon, fmt, num, tiempo, Knob, Bar, Seg, Switch, Select, toast, modal, ask, bindHelp, fitCanvas, mapper };
+  window.UI = { h, icon, fmt, num, tiempo, Knob, Bar, Seg, Switch, Select, toast, modal, ask, confirmar, bindHelp, fitCanvas, mapper };
 })();

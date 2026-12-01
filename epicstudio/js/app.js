@@ -15,7 +15,7 @@
     macros: { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 },
     objetivo: -14, formato: 'wav24', que: 'mezcla',
     tomas: [], tomaSel: -1, auto: null, bpmManual: false,
-    ab: { A: null, B: null, cur: 'A' }, modificado: false,
+    ab: { A: null, B: null, cur: 'A' }, modificado: false, cancion: 0, // cancion: cambia con «Nueva canción»
   };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* almacenamiento lleno o bloqueado */ } };
@@ -251,6 +251,7 @@
   const tabsS = h('div', { class: 'tabs', role: 'tablist' });
   const btnModo = h('button', { class: 'btn', onclick: () => cambiarModo(S.modo === 'sencillo' ? 'avanzado' : 'sencillo') });
   const subbar = h('div', { class: 'subbar' }, tabsS, h('div', { class: 'grow' }),
+    h('button', { class: 'btn', id: 'btnNueva', 'aria-label': 'Nueva canción', ayuda: 'Quitar esta canción (base, tomas y ajustes) y empezar otra. Te pregunta antes.', onclick: () => empezarDeCero() }, icon('plus'), h('span', { class: 'lbltxt' }, 'Nueva canción')),
     histBar, h('button', { class: 'btn', ayuda: 'Manual paso a paso y guía de prueba', onclick: () => abrirManual() }, icon('book'), h('span', { class: 'lbltxt' }, 'Manual')), btnModo);
 
   // visor de la canción
@@ -969,11 +970,13 @@
   function grabando() { if (recState) { toast('Estás grabando: para primero la grabación (■).', 'warn', 2500); return true; } return false; }
   async function cargarArchivo(file, tipo) {
     if (grabando()) return;
+    const cancion = S.cancion;
     if (file.size > 400 * 1024 * 1024) { toast('Ese archivo es demasiado grande (más de 400 MB).', 'err'); return; }
     const espera = toast2('Leyendo ' + file.name + '…');
     try {
       const ab = await file.arrayBuffer();
       const buf = await motor.decode(ab);
+      if (cancion !== S.cancion) return; // mientras se abría, has empezado una canción nueva
       if (buf.duration > 20 * 60) throw new Error('El audio dura más de 20 minutos.');
       if (tipo === 'base') ponerBase(buf, file.name);
       else { const t = nuevaToma(motor.toMono(buf), 0, file.name.replace(/\.[^.]+$/, '')); toast('Voz cargada: <b>' + escapar(file.name) + '</b>', 'ok'); if (S.modo === 'sencillo' || !S.auto) mezclaAuto(true); }
@@ -989,7 +992,7 @@
     motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
     motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
     toast('Base cargada: <b>' + escapar(nombre) + '</b> (' + tiempo(buf.duration).replace(/,\d$/, '') + ')', 'ok');
-    if (!S.bpmManual) { setTimeout(() => { const b = Analisis.tempo(buf); if (b) { S.params.bpm = b; bpmIn.value = b; push(); } }, 30); }
+    if (!S.bpmManual) { setTimeout(() => { if (motor.base !== buf) return; const b = Analisis.tempo(buf); if (b) { S.params.bpm = b; bpmIn.value = b; push(); } }, 30); }
     actualizarCabecera(); calcPicos(); guardarSesion();
   }
   /** la misma canción en otra versión (con voz o sin voz): se conservan el tempo, si es manual o no, y el bucle */
@@ -1081,10 +1084,11 @@
   async function cargarBaseAleran(i) {
     if (grabando()) return;
     const b = (window.VOX_BASES_ALERAN || [])[i]; if (!b) return;
-    const espera = toast2('Descargando la base…');
+    const cancion = S.cancion, espera = toast2('Descargando la base…');
     try {
       const r = await fetch(b.archivo); if (!r.ok) throw new Error('HTTP ' + r.status);
       const buf = await motor.decode(await r.arrayBuffer());
+      if (cancion !== S.cancion) return;
       ponerBase(buf, b.nombre, b.bpm);
     } catch (e) { toast('No se pudo cargar la base de Áleran (' + escapar(e.message) + '). Si abriste la página desde tu ordenador, esto solo funciona ya subida a la web.', 'err'); }
     finally { espera(); }
@@ -1182,10 +1186,11 @@
     vozOk.replaceChildren(...(ok ? [icon('check'), S.tomas[S.tomaSel] ? S.tomas[S.tomaSel].nombre + ' (' + S.tomas.length + (S.tomas.length === 1 ? ' toma)' : ' tomas)') : ''] : []));
     actualizarPasos();
   }
-  function borrarToma(i) {
+  async function borrarToma(i) {
     if (grabando()) return;
     const t = S.tomas[i];
-    if (!confirm('¿Borrar «' + t.nombre + '»? No se puede deshacer.')) return;
+    if (!t || !await UI.confirmar({ title: 'Borrar la toma', texto: '¿Borrar «' + t.nombre + '»? No se puede deshacer.', ok: 'Borrar' })) return;
+    i = S.tomas.indexOf(t); if (i < 0 || grabando()) return; // la lista puede haber cambiado mientras preguntaba
     S.tomas.splice(i, 1);
     let sel = S.tomaSel; if (sel > i) sel--; else if (sel === i) sel = Math.min(i, S.tomas.length - 1);
     elegirToma(S.tomas.length ? Math.max(0, sel) : -1);
@@ -1318,13 +1323,14 @@
   let autoBusy = false;
   async function mezclaAuto(silenciosa) {
     if (autoBusy) return; if (!motor.toma) { if (!silenciosa) toast('Primero graba o carga tu voz.', 'warn'); return; }
-    autoBusy = true; const espera = toast2('Analizando tu voz…');
+    autoBusy = true; const cancion = S.cancion, espera = toast2('Analizando tu voz…');
     try {
       await afinadoListo();
       const base = presetPorId(S.presetId);
       const antes = JSON.stringify(S.params);
       const pBase = clone(S.params); pBase.bypass = false; pBase._delante = delanteDe(base); pBase._bpmManual = S.bpmManual;
       const r = await Analisis.autoMezcla(motor, pBase);
+      if (cancion !== S.cancion) return; // era de la canción anterior
       delete r.params._delante; delete r.params._bpmManual;
       if (JSON.stringify(S.params) !== antes) { toast('Has cambiado ajustes mientras analizaba: no he aplicado la mezcla automática. Pulsa «Mezcla auto» otra vez cuando quieras.', 'warn', 6000); return; }
       r.params.bypass = S.params.bypass;
@@ -1580,7 +1586,7 @@
       h('h3', null, 'Atajos'),
       h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · rueda sobre una perilla: mover · <b>Mayús</b> + arrastrar: ajuste fino.' }),
       h('h3', null, 'Si algo falla'),
-      h('p', { html: '· <b>No se oye nada:</b> mira el volumen del sistema y que la pestaña no esté silenciada.<br>· <b>No me deja usar el micro:</b> candado de la barra de direcciones → Micrófono → Permitir.<br>· <b>Mi voz va retrasada:</b> calibra (Audio) o mueve la toma en Tomas (modo avanzado).<br>· <b>Se oye entrecortado:</b> cierra otras pestañas y apaga «Escucharme con los efectos».<br>· <b>He perdido mi trabajo:</b> la sesión se guarda sola en este navegador; si borras los datos del navegador, se pierde. Exporta lo importante.' }));
+      h('p', { html: '· <b>Quiero empezar otra canción:</b> pulsa «Nueva canción», arriba. Borra la base, las tomas y los ajustes de la canción actual; tus presets se quedan. Exporta antes lo que quieras guardar.<br>· <b>No se oye nada:</b> mira el volumen del sistema y que la pestaña no esté silenciada.<br>· <b>No me deja usar el micro:</b> candado de la barra de direcciones → Micrófono → Permitir.<br>· <b>Mi voz va retrasada:</b> calibra (Audio) o mueve la toma en Tomas (modo avanzado).<br>· <b>Se oye entrecortado:</b> cierra otras pestañas y apaga «Escucharme con los efectos».<br>· <b>He perdido mi trabajo:</b> la sesión se guarda sola en este navegador; si borras los datos del navegador, se pierde. Exporta lo importante.' }));
     const guia = construirGuia();
     const tabs = Seg({ options: [{ v: 'man', label: 'Manual' }, { v: 'guia', label: 'Guía de prueba (Áleran)' }], value: tab || 'man', onChange: (v) => { man.classList.toggle('hidden', v !== 'man'); guia.classList.toggle('hidden', v !== 'guia'); } });
     man.classList.toggle('hidden', (tab || 'man') !== 'man'); guia.classList.toggle('hidden', (tab || 'man') !== 'guia');
@@ -1646,14 +1652,17 @@
   const DB = { name: 'voxstudio-lite', store: 'sesion' };
   function idb() { return new Promise((res, rej) => { const r = indexedDB.open(DB.name, 1); r.onupgradeneeded = () => r.result.createObjectStore(DB.store); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
   let sesT = 0;
+  async function guardarSesionYa() {
+    clearTimeout(sesT);
+    const db = await idb();
+    const base = motor.base ? { nombre: S.baseNombre || '', sr: motor.base.sampleRate, ch: [...Array(motor.base.numberOfChannels)].map((_, c) => motor.base.getChannelData(c)) } : null;
+    const tomas = S.tomas.map((t) => ({ nombre: t.nombre, inicio: t.inicio, sr: t.buffer.sampleRate, d: t.buffer.getChannelData(0), fecha: t.fecha, coro: !!t.coro, cVol: t.cVol, cPan: t.cPan }));
+    await new Promise((res, rej) => { const tx = db.transaction(DB.store, 'readwrite'); tx.objectStore(DB.store).put({ base, tomas, tomaSel: S.tomaSel }, 'actual'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort')); }).finally(() => db.close());
+  }
   function guardarSesion() {
     clearTimeout(sesT);
     sesT = setTimeout(async () => {
-      try {
-        const db = await idb();
-        const base = motor.base ? { nombre: S.baseNombre || '', sr: motor.base.sampleRate, ch: [...Array(motor.base.numberOfChannels)].map((_, c) => motor.base.getChannelData(c)) } : null;
-        const tomas = S.tomas.map((t) => ({ nombre: t.nombre, inicio: t.inicio, sr: t.buffer.sampleRate, d: t.buffer.getChannelData(0), fecha: t.fecha, coro: !!t.coro, cVol: t.cVol, cPan: t.cPan }));
-        await new Promise((res, rej) => { const tx = db.transaction(DB.store, 'readwrite'); tx.objectStore(DB.store).put({ base, tomas, tomaSel: S.tomaSel }, 'actual'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort')); }).finally(() => db.close());
+      try { await guardarSesionYa();
       } catch (e) { console.warn('No se pudo guardar la sesión', e); if (e && e.name === 'QuotaExceededError') toast('El navegador no tiene espacio para guardar la sesión. Exporta tu trabajo.', 'warn'); }
     }, 1200);
   }
@@ -1677,12 +1686,28 @@
     } catch (e) { console.warn('Sin sesión anterior', e); }
   }
   async function empezarDeCero() {
-    if (grabando()) return;
-    if (!confirm('¿Empezar de cero? Se quitan la base y todas las tomas de este navegador (tus presets se conservan).')) return;
+    if (grabando() || document.querySelector('.modal')) return;
+    const seguro = await UI.confirmar({ title: 'Nueva canción', icon: 'plus', ok: 'Empezar de cero',
+      texto: 'Se borran de este navegador la base, todas las tomas y los ajustes de esta canción, también los de «Guardar ajustes». No se puede deshacer. Tus presets se conservan.' });
+    if (!seguro || grabando()) return;
+    S.cancion++; S.tocado = true; // lo que aún se esté abriendo, analizando o recuperando ya no cuenta
     if (quitaAbierta) quitaAbierta.cambio();
-    AF.ref = AF.refDe = AF.refProm = null; AF.error = '';
-    motor.stop(); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); motor.base = null; S.baseQuitada = null; motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.auto = null; S.autoExtra = null; S.baseNombre = ''; S.bpmManual = false; S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 };
-    elegirPreset(S.presetId); pintarTomas(); calcPicos(); actualizarCabecera(); guardarSesion(); autoNotas.innerHTML = ''; expRes.innerHTML = '';
+    clearTimeout(afT); AF.ref = AF.refDe = AF.refProm = null; AF.error = '';
+    motor.stop(); motor.seek(0); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
+    motor.base = null; motor.baseNombre = ''; S.baseNombre = ''; S.baseQuitada = null; selBases.set('');
+    motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1;
+    S.auto = null; S.autoExtra = null; S.bpmManual = false; for (const k of Object.keys(S.macros)) S.macros[k] = 0;
+    // ajustes limpios: el mismo estilo, sin nada de la voz ni de la canción anterior
+    const pr = presetPorId(S.presetId) || PRESETS[0], d = D.defaultParams(); if (pr) S.presetId = pr.id;
+    let p = paramsDePreset(pr); delete p._delante; if (pr && pr.origen === 'mio') p = sinPersonales(p);
+    for (const k of ['corrector', 'afinador', 'pista', 'coros']) p[k] = d[k];
+    p.bpm = d.bpm; p.bypass = false; p.voz.solo = false; S.params = p; S.modificado = false; bpmIn.value = p.bpm;
+    S.ab = { A: null, B: null, cur: 'A' }; abBtns.A.classList.add('on'); abBtns.B.classList.remove('on');
+    refresh(); push(); pintarTomas(); calcPicos(); actualizarCabecera(); autoNotas.innerHTML = ''; expRes.innerHTML = '';
+    // sin «Deshacer» hacia la canción anterior, y lo guardado también queda limpio
+    clearTimeout(saveT); HIST.atras = []; HIST.adelante = []; HIST.ultimo = HIST.guardado = foto(); if (lsGet(LS, null)) escribirEstado(); pintarHistorial();
+    try { await guardarSesionYa(); toast('Listo: canción nueva.', 'ok'); } // al momento: si recargas, la anterior no vuelve
+    catch (e) { console.warn('No se pudo borrar la sesión guardada', e); toast('La canción anterior ya no está en pantalla, pero el navegador no me deja borrarla del todo: puede volver al recargar.', 'warn', 7000); }
   }
 
   // ───────────────────────── cabecera, pasos y modos ─────────────────────────
@@ -1764,8 +1789,6 @@
     leerHash();
     window.addEventListener('hashchange', leerHash);
     clearTimeout(saveT); HIST.ultimo = foto(); HIST.guardado = HIST.ultimo; pintarHistorial();
-    // botón «empezar de cero» discreto en la barra de estado
-    statusbar.insertBefore(h('button', { class: 'btn sm ghost', ayuda: 'Quitar la base y las tomas y empezar otra canción.', onclick: () => empezarDeCero() }, icon('refresh'), 'Nueva canción'), statusbar.lastChild);
     // ganchos para las pruebas automáticas
     window.VoxApp = { S, motor, efectivos, refresh, push, nuevaToma, ponerBase, mezclaAuto, exportar, elegirPreset, cambiarModo, empezarGrabacion, pararGrabacion, recibirPreset, cambiarAB, guardarSesion, get recState() { return recState; } };
   }
