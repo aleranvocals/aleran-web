@@ -73,7 +73,7 @@
     db: (v) => (v > 0 ? '+' : '') + num(v, 1) + ' dB',
     db0: (v) => (v <= -59.9 ? '−∞' : (v > 0 ? '+' : '') + num(v, 1) + ' dB'),
     hz: (v) => (v >= 1000 ? num(v / 1000, v >= 10000 ? 1 : 2) + ' kHz' : Math.round(v) + ' Hz'),
-    ms: (v) => (v < 1 ? Math.round(v * 1000) + ' µs' : v < 10 ? num(v, 1) + ' ms' : Math.round(v) + ' ms'),
+    ms: (v) => (v <= 0 ? '0 ms' : v < 1 ? Math.round(v * 1000) + ' µs' : v < 10 ? num(v, 1) + ' ms' : Math.round(v) + ' ms'),
     s: (v) => num(v, 1) + ' s',
     pct: (v) => Math.round(v) + ' %',
     q: (v) => num(v, 2),

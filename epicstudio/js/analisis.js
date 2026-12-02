@@ -55,6 +55,45 @@
     return Math.round(bestBpm);
   }
 
+  /** Rejilla del editor (02/12): afina el BPM (±1,5 alrededor de bpm0, o fijo si lo escribió la persona) y busca dónde cae el primer tiempo
+      y el primer tiempo fuerte (el «1» del compás, por los graves). Devuelve { bpm, t0 (s, primer «1» del compás, ≥ 0), seguro (0–1) } o null. */
+  function compas(buf, bpm0, fijo) {
+    if (!buf || !(bpm0 > 0)) return null;
+    const sr = buf.sampleRate, hop = 256, fps = sr / hop, ch = [];
+    for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) ch.push(buf.getChannelData(c));
+    const N = Math.min(buf.length, sr * 600), F = Math.floor(N / hop); if (F < fps * 4) return null;
+    const env = new Float32Array(F), gra = new Float32Array(F), kL = 1 - Math.exp(-2 * Math.PI * 150 / sr);
+    let pe = 0, pg = 0, lp = 0;
+    for (let f = 0, i = 0; f < F; f++) { // ataques (subidas de energía) de toda la mezcla y de los graves
+      let e = 0, g = 0;
+      for (let k = 0; k < hop; k++, i++) { let v = 0; for (const x of ch) v += x[i]; v /= ch.length; lp += kL * (v - lp); e += v * v; g += lp * lp; }
+      e = Math.log(1e-9 + e); g = Math.log(1e-9 + g);
+      env[f] = Math.max(0, e - pe); gra[f] = Math.max(0, g - pg); pe = e; pg = g;
+    }
+    const BINS = 48, hist = new Float64Array(BINS);
+    function fuerza(bpm) { // lo bien que caen los ataques en una rejilla de ese tempo: pico del histograma de fases frente a la media
+      const P = fps * 60 / bpm; hist.fill(0); let tot = 0;
+      for (let f = 0; f < F; f++) { const v = env[f]; if (!v) continue; const b = Math.floor((f % P) / P * BINS) % BINS; hist[b] += v; tot += v; }
+      let best = -1, bb = 0;
+      for (let b = 0; b < BINS; b++) { const s = hist[(b + BINS - 1) % BINS] * 0.5 + hist[b] + hist[(b + 1) % BINS] * 0.5; if (s > best) { best = s; bb = b; } }
+      // la fase fina: centro de masas del pico
+      const a = hist[(bb + BINS - 1) % BINS], m = hist[bb], z = hist[(bb + 1) % BINS], cm = bb + (z - a) / Math.max(1e-9, a + m + z);
+      return { s: best / Math.max(1e-9, tot / BINS * 2), fase: ((cm + 0.5) / BINS) * P };
+    }
+    let bpm = bpm0, r = fuerza(bpm0);
+    if (!fijo) {
+      for (let k = -150; k <= 150; k++) { const b = bpm0 + k / 100, q = fuerza(b); if (q.s > r.s) { r = q; bpm = b; } }
+      const e = Math.round(bpm), q = fuerza(e); if (Math.abs(e - bpm) <= 0.05 && q.s >= r.s * 0.97) { r = q; bpm = e; } // casi entero: entero
+    }
+    const P = fps * 60 / bpm;
+    // el «1»: de los 4 tiempos posibles, el que tiene más graves
+    const suma = [0, 0, 0, 0];
+    for (let k = 0; r.fase + k * P < F; k++) { const c = Math.round(r.fase + k * P); let v = 0; for (let j = Math.max(0, c - 2); j <= Math.min(F - 1, c + 2); j++) v += gra[j]; suma[k % 4] += v; }
+    const uno = suma.indexOf(Math.max(...suma)), beat = 60 / bpm;
+    let t0 = (r.fase + uno * P) / fps; t0 -= Math.floor(t0 / (beat * 4)) * beat * 4; // el primer «1» desde el segundo 0
+    return { bpm: Math.round(bpm * 100) / 100, t0, seguro: Math.max(0, Math.min(1, (r.s - 1) / 2)) };
+  }
+
   // Altura (f0) por autocorrelación normalizada sobre un trozo
   function f0(x, a, n, sr) {
     const minL = Math.max(2, Math.floor(sr / 1200)), maxL = Math.floor(sr / 70);
@@ -251,5 +290,5 @@
     return { params: p, notas, extra };
   }
 
-  window.Analisis = { fft, picos, tempo, autoMezcla };
+  window.Analisis = { fft, picos, tempo, compas, autoMezcla };
 })();

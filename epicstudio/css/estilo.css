@@ -190,6 +190,9 @@ option, optgroup { background: #241b1b; color: var(--text); }
 .edpanel { padding: 10px; margin-bottom: 12px; }
 .edbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .edbar .grow { flex: 1; }
+.edrej { font: 600 11px "JetBrains Mono", monospace; color: var(--dim); white-space: nowrap; }
+.edrej:empty { display: none; }
+.edrej.on { color: var(--amber); }
 .edtrans { display: flex; gap: 6px; }
 .edbar .tbtn { width: 34px; height: 34px; }
 .edbar .btn:disabled { opacity: 0.4; cursor: default; }
