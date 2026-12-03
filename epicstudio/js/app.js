@@ -252,17 +252,25 @@
   const infoLine = h('div', { class: 'infoline' }, 'Sin base · sin voz');
   const bpmIn = h('input', { type: 'number', min: 40, max: 240, value: S.params.bpm, 'aria-label': 'Tempo', ayuda: 'Tempo de la canción (BPM). Los ecos van a tempo. Se detecta solo con la mezcla automática; si lo escribes tú, se respeta.' });
   const btnPlay = h('button', { class: 'tbtn play', 'aria-label': 'Reproducir', ayuda: 'Reproducir / pausa (barra espaciadora)', onclick: () => togglePlay() }, icon('play'));
-  const btnRec = h('button', { class: 'tbtn rec', 'aria-label': 'Grabar', ayuda: 'Grabar tu voz con la base sonando (tecla R)', onclick: () => abrirGrabacion() }, icon('rec'));
+  const btnRec = h('button', { class: 'tbtn rec', 'aria-label': 'Grabar', ayuda: 'Grabar ya (R o Mayús+Espacio): empieza en el cursor y antes suenan 4 tiempos de la canción. Con un trozo marcado, graba solo ese trozo. Para parar: ■, ● o la barra espaciadora.', onclick: () => abrirGrabacion() }, icon('rec'));
+  let armado = null; // { stream, stopMon } mientras el micro está preparado
+  S.grabarCoro = lsGet('voxlite.grabarCoro', false) === true;
+  function pintarBotonRec() { btnRec.classList.toggle('coro', !!S.grabarCoro); btnRec.dataset.ayuda = S.grabarCoro ? 'Grabar un CORO (lo activaste en la tarjeta Coros): mientras grabas suena tu voz principal. Para parar: ■, ● o la barra espaciadora.' : 'Grabar ya (R o Mayús+Espacio): empieza en el cursor y antes suenan 4 tiempos de la canción. Con un trozo marcado, graba solo ese trozo. Para parar: ■, ● o la barra espaciadora.'; }
+  const armLvl = h('i', { class: 'armlvl' });
+  const btnArm = h('button', { class: 'tbtn arm', 'aria-label': 'Preparar micro', 'aria-pressed': 'false', ayuda: 'Prepara el micro: aquí mismo verás tu nivel (que no llegue arriba). Después, ● y a cantar.', onclick: () => armar(!armado) }, armLvl, icon('mic'));
   const btnLoop = h('button', { class: 'tbtn loop', 'aria-label': 'Bucle', ayuda: 'Repetir un trozo: arrastra sobre la regla del visor para elegirlo; este botón lo quita o lo pone', onclick: () => toggleLoop() }, icon('loop'));
+  const btnMetro = h('button', { class: 'tbtn metro', 'aria-label': 'Metrónomo', 'aria-pressed': 'false', ayuda: 'Metrónomo: marca el ritmo de la canción mientras suena o grabas (tecla M). No se oye en lo que exportas.', onclick: () => ponerMetro(!motor.metro) }, icon('metro'));
+  function ponerMetro(si) { motor.metro = !!si; btnMetro.classList.toggle('on', motor.metro); btnMetro.setAttribute('aria-pressed', motor.metro ? 'true' : 'false'); lsSet('voxlite.metroOn', motor.metro); }
+  const ESCUCHA_VISIBLE = false; // 02/12, Áleran: «quita lo del monitoreo, tiene mucha latencia y no sirve». El código sigue: true lo devuelve
   const btnMon = h('button', { class: 'btn compacto', id: 'btnMon', 'aria-label': 'Escucharme en directo', ayuda: 'Escúchate en directo por los auriculares, con el menor retraso posible, estés grabando o no.', onclick: () => abrirEscucha() }, icon('headphones'), h('span', { class: 'lbltxt' }, 'Escucharme'));
   const topbar = h('div', { class: 'topbar' },
     h('button', { class: 'btn', ayuda: 'Carga tu voz ya grabada (WAV, MP3, M4A…). Se coloca al principio de la canción.', onclick: () => elegirArchivo('voz') }, icon('mic'), h('span', { class: 'lbltxt' }, 'Cargar voz')),
     h('button', { class: 'btn', ayuda: 'Carga la base instrumental (karaoke, pista o instrumental) sobre la que cantas.', onclick: () => elegirArchivo('base') }, icon('music'), h('span', { class: 'lbltxt' }, 'Cargar base')),
     h('div', { class: 'transport' }, h('button', { class: 'tbtn', 'aria-label': 'Al principio', ayuda: 'Volver al principio (tecla Inicio)', onclick: () => { if (!grabando()) motor.seek(0); } }, icon('home')), btnPlay,
-      h('button', { class: 'tbtn', 'aria-label': 'Parar', ayuda: 'Parar', onclick: () => pararTodo() }, icon('stop')), btnRec, btnLoop, clock),
+      h('button', { class: 'tbtn', 'aria-label': 'Parar', ayuda: 'Parar', onclick: () => pararTodo() }, icon('stop')), btnArm, btnRec, btnLoop, btnMetro, clock),
     h('div', { class: 'grow' }, infoLine),
     h('div', { class: 'bpmbox', ayuda: bpmIn.dataset.ayuda }, h('span', { class: 'caps' }, 'BPM'), bpmIn),
-    btnMon,
+    ESCUCHA_VISIBLE ? btnMon : null,
     h('button', { class: 'btn compacto', 'aria-label': 'Audio', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
     h('button', { class: 'btn primary', ayuda: 'Exportar tu canción terminada (WAV o MP3)', onclick: () => abrirExportar() }, icon('download'), h('span', { class: 'lbltxt' }, 'Exportar')),
     h('img', { class: 'emblem', src: 'assets/aleran_emblem.png', alt: 'Áleran Vocals' }));
@@ -287,6 +295,8 @@
     seek: (t) => { if (!recState) motor.seek(Math.min(t, motor.duracion())); }, bucle: (a, b) => { motor.loop = a === null ? null : { a, b }; btnLoop.classList.toggle('on', !!motor.loop); },
     ocupado: () => grabando(), grab: () => (recState && !recState.arrancando ? Object.assign({ desde: recState.desde, pos: recState.pos, picos: recState.picos }, ondaViva()) : null),
     play: () => (recState ? pararGrabacion() : togglePlay()), grabar: () => abrirGrabacion(), inicio: () => { if (!grabando()) motor.seek(0); }, deshacer: () => deshacer(), rehacer: () => rehacer() });
+  // el metrónomo sigue la rejilla de la base (la del editor); sin base, el BPM desde el segundo 0
+  motor.compas = () => (motor.base && editor.rejilla()) || { bpm: S.params.bpm || 120, t0: 0 }; // la guardada: nunca calcula mientras suena (grabar la calcula antes)
   function abrirEditor(si) { editor.abrir(si); btnEditor.classList.toggle('on', si); btnEditor.setAttribute('aria-expanded', si ? 'true' : 'false'); lsSet('voxlite.editor', !!si); }
 
   const content = h('div', { class: 'content' });
@@ -630,6 +640,7 @@
       K('base.huecoFreq', 'Zona', 500, 8000, { mas: true, curve: 'log', fmt: fmt.hz, ayuda: 'Frecuencia del hueco. La mezcla automática la pone donde tu voz tiene más energía.' })) });
     const coroCard = card({ id: 'coros', title: 'Coros', on: 'coros.on', body: h('div', null,
       h('div', { class: 'desc' }, 'Las tomas marcadas como «Coro» (en Tomas) suenan con tu voz principal. Aquí va su cadena común: más metidas, abiertas a los lados y con más reverb que la principal.'),
+      h('div', { class: 'row', style: { marginBottom: '8px' } }, Switch({ label: 'Grabar coros (oigo mi voz principal)', value: !!S.grabarCoro, ayuda: 'Encendido: lo que grabes con ● se guarda como coro, y mientras grabas suenan tu voz principal y los coros. Tu voz principal no cambia. Apágalo para volver a grabar tu voz principal.', onChange: (v) => { S.grabarCoro = v; lsSet('voxlite.grabarCoro', v); pintarBotonRec(); } }).el),
       h('div', { class: 'grid sect' },
         K('coros.volumen', 'Volumen', -40, 12, { fmt: fmt.db, step: 0.5, ayuda: 'Volumen de todos los coros juntos (cada toma tiene además el suyo en Tomas).' }),
         K('coros.ancho', 'Ancho', 0, 100, { fmt: fmt.pct, step: 1, ayuda: 'Cuánto se abren los coros en estéreo. 0 % = todos en el centro; 75 % = como los dejas con el panorama; 100 % = un poco más abiertos.' }),
@@ -1023,6 +1034,7 @@
     motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on'); editor.pintar();
     toast('Base cargada: <b>' + escapar(nombre) + '</b> (' + tiempo(buf.duration).replace(/,\d$/, '') + ')', 'ok');
     if (!S.bpmManual) { setTimeout(() => { if (motor.base !== buf) return; const b = Analisis.tempo(buf); if (b) { S.params.bpm = b; bpmIn.value = b; push(); } }, 30); }
+    setTimeout(() => { if (motor.base === buf && !recState && !motor.playing) editor.rejillaYa(); }, 300); // la rejilla lista antes de grabar o del metrónomo
     actualizarCabecera(); calcPicos(); guardarSesion(true);
   }
   /** la misma canción en otra versión (con voz o sin voz): se conservan el tempo, si es manual o no, y el bucle */
@@ -1030,6 +1042,7 @@
     S.tocado = true;
     if (motor.playing) motor.stop();
     motor.base = buf; motor.baseNombre = nombre; S.baseNombre = nombre; programarAfinado();
+    setTimeout(() => { if (motor.base === buf && !recState && !motor.playing) editor.rejillaYa(); }, 300);
     actualizarCabecera(); calcPicos(); editor.pintar(); guardarSesion(true);
   }
   // ───────────────────────── quitar la voz ─────────────────────────
@@ -1294,90 +1307,57 @@
 
   // ───────────────────────── grabación ─────────────────────────
   let recState = null;
+  // ───── grabar como en un DAW (02/12, pedido de Áleran): sin ventana. ● / R / Mayús+Espacio graba al momento desde el cursor,
+  // con 4 tiempos de la canción antes (si no caben, 4 clics de cuenta). Con un trozo marcado (bucle), graba solo ese trozo.
+  // El metrónomo lo decide el botón del transporte. Sin escucha mientras se graba. «Preparar micro» lo deja abierto y enseña el nivel.
+  let arrancandoRec = false;
   async function abrirGrabacion() {
-    await SES.lista;
-    if (recState) { pararGrabacion(); return; }
-    try { await motor.resume(); } catch (e) { errorAudio(e); return; }
-    if (quitaAbierta || document.querySelector('.modal')) return; // se abrió otra ventana mientras arrancaba el audio
-    let stream = null, stopMon = null, clipT = 0;
-    const lvl = h('div', { class: 'f' }), clip = h('div', { class: 'clip' }), lvlTxt = h('span', { class: 'mono dim' }, '—');
-    const dev = Select({ label: 'Micrófono', options: [{ v: '', label: 'Micrófono predeterminado' }], ayuda: 'Elige tu micrófono o tu interfaz de audio.' });
-    const T = (x) => tiempo(x).replace(/,\d$/, ''), trozo = motor.loop && motor.loop.b - motor.loop.a >= 0.5 ? { a: motor.loop.a, b: motor.loop.b } : null, cursor = motor.position();
-    const desdeSel = Seg({ options: [{ v: 'inicio', label: 'Desde el principio' }, { v: 'cursor', label: 'Desde el cursor (' + T(cursor) + ')' }, ...(trozo ? [{ v: 'trozo', label: 'Solo el trozo marcado (' + T(trozo.a) + '–' + T(trozo.b) + ')', ayuda: 'Empieza y termina solo. El trozo es el que marcaste en la regla (el mismo del bucle).' }] : [])],
-      value: trozo ? 'trozo' : cursor > 0.5 ? 'cursor' : 'inicio', onChange: () => segunInicio() });
-    const cuenta = Seg({ options: [{ v: 0, label: 'Sin cuenta' }, { v: 1, label: '1 compás' }, { v: 2, label: '2 compases' }, { v: 'e', label: 'Oír 4 s antes', ayuda: 'Suena la canción con tu voz de antes durante 4 segundos. Tu voz se calla justo donde empiezas a grabar.' }], value: 1 });
-    const destino = Seg({ options: [{ v: 'aparte', label: 'Guardarla aparte', ayuda: 'Lo que suena ahora no cambia. La toma nueva queda en «Editar clips» para llevar al CONSOLIDADO lo que te guste.' }, { v: 'principal', label: 'Usarla como mi voz', ayuda: 'La toma nueva pasa a ser la que suena. Las demás no se borran.' }], value: 'principal', onChange: () => { destinoElegido = true; } });
-    const campoDestino = h('div', { class: 'field' }, h('label', null, 'Al terminar'), destino.el);
-    let destinoElegido = false;
-    const segunInicio = () => {
-      const ini = desdeSel.get() === 'inicio' || (desdeSel.get() === 'cursor' && cursor < 0.1);
-      const c = lsGet(ini ? 'voxlite.cuenta' : 'voxlite.cuentaFrase', ini ? 1 : 'e'); cuenta.set([0, 1, 2].includes(c) || (c === 'e' && !ini) ? c : 1); cuenta.el.lastChild.classList.toggle('hidden', ini);
-      if (!destinoElegido) destino.set(!ini || S.tomas.includes(S.cons) ? 'aparte' : 'principal');
-    };
-    segunInicio();
-    const metro = Switch({ label: 'Metrónomo mientras grabo', value: lsGet('voxlite.metro', !motor.base) });
-    const comoCoro = Switch({ label: 'Grabar como coro (oigo mi voz principal)', value: false, ayuda: 'Para grabar dobles y armonías: mientras grabas suenan tu voz principal y los coros, y la toma nueva se queda como coro (tu principal y tu mezcla no cambian).', onChange: (v) => campoDestino.classList.toggle('hidden', v) });
-    const oirG = lsGet('voxlite.oirme', lsGet('voxlite.escuchar', false) ? 'efectos' : 'no'), msE = (fx) => { const r = motor.retrasoEscucha(fx); return r === null ? 'el menor posible' : 'unos ' + Math.round(r * 1000) + ' ms'; };
-    const escuchar = Seg({ label: 'Escucharme mientras grabo', options: [{ v: 'no', label: 'No', ayuda: 'No te oyes por EpicStudio. Es lo mejor si tu interfaz ya tiene escucha directa.' }, { v: 'directo', label: 'Directo', ayuda: 'Te oyes con el menor retraso posible, con el volumen y los efectos sencillos de «Escucharme», que no se graban. No pasa por tus efectos. Usa auriculares.' }, { v: 'efectos', label: 'Con mis efectos', ayuda: 'Te oyes con tu cadena completa, pero con más retraso. Usa auriculares.' }], value: motor.mon ? 'directo' : ['no', 'directo', 'efectos'].includes(oirG) ? oirG : 'no', onChange: () => pintaOir() });
-    const oirTxt = h('div', { class: 'tip' });
-    const pintaOir = () => { const v = escuchar.get(); oirTxt.textContent = v === 'directo' ? 'Retraso aproximado: ' + msE(false) + '. Siempre con auriculares, para que no pite.' : v === 'efectos' ? 'Retraso aproximado: ' + msE(true) + '. Siempre con auriculares, para que no pite. Si te molesta al cantar, elige «Directo».' : ''; };
-    pintaOir();
-    const latTxt = h('span');
-    const pintaLat = () => { const L = motor.latInfo; latTxt.textContent = 'Compensación de latencia: ' + Math.round(motor.latenciaTotal() * 1000) + ' ms (' + (L.calibrada !== null ? 'calibrada' : 'estimada') + (L.ajuste ? ', ajuste ' + L.ajuste + ' ms' : '') + ')'; };
-    const grabarBtn = h('button', { class: 'btn primary lg', disabled: true }, icon('rec'), 'Empezar a grabar');
-    let token = 0;
-    const info = h('div', { class: 'callout' }, 'Ponte ', h('b', null, 'auriculares'), ' para que la base no se cuele en el micro. Canta fuerte: la barra debe moverse por el verde y el amarillo, sin tocar el rojo.');
-    const body = h('div', { class: 'stack' }, info,
-      h('div', { class: 'field' }, h('label', null, 'Micrófono'), dev.el),
-      h('div', { class: 'field' }, h('label', null, 'Nivel de entrada'), h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('div', { class: 'meterh grow', style: { flex: 1 } }, lvl, clip), lvlTxt)),
-      h('div', { class: 'field' }, h('label', null, 'Dónde empieza'), desdeSel.el),
-      h('div', { class: 'field' }, h('label', null, 'Cuenta atrás'), cuenta.el),
-      h('div', { class: 'field' }, h('label', null, 'Escucharme mientras grabo'), escuchar.el, oirTxt),
-      metro.el, S.tomas.length ? comoCoro.el : null, S.tomas.length ? campoDestino : null,
-      h('div', { class: 'row dim', style: { fontSize: '12px' } }, latTxt, h('button', { class: 'btn sm ghost', onclick: () => { cerrar(); abrirAudio(); } }, 'Calibrar')),
-      h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => cerrar() }, 'Cancelar'), grabarBtn));
-    let arrancando = false, cerrado = false;
-    const avisoLatencia = () => { const c = motor.latInfo.calSalida, now = (motor.ctx.outputLatency || 0) + (motor.ctx.baseLatency || 0); if (motor.latInfo.calibrada !== null && typeof c === 'number' && Math.abs(now - c) > 0.02) latTxt.innerHTML = '<span style="color:var(--amber)">Tu salida de audio ha cambiado desde que calibraste (¿auriculares Bluetooth?). Vuelve a calibrar o usa auriculares de cable.</span>'; };
-    const m = modal({ title: 'Grabar tu voz', sub: motor.base ? 'Sonará la base y grabaremos tu micro a la vez.' : 'No hay base cargada: grabarás a capela (con metrónomo si quieres).', icon: 'mic', body, onClose: () => { cerrado = true; if (!arrancando) soltar(); } });
-    const cerrar = () => m.close();
-    const soltar = () => { if (stopMon) { stopMon(); stopMon = null; } if (stream && !recState && !arrancando) stream.getTracks().forEach((t) => t.stop()); };
-    const meter = (pk2) => { const db = 20 * Math.log10(pk2 + 1e-9); lvl.style.width = D.clamp((db + 60) / 60, 0, 1) * 100 + '%'; lvlTxt.textContent = db > -90 ? Math.round(db) + ' dB' : '—'; if (pk2 > 0.98) { clip.classList.add('on'); clearTimeout(clipT); clipT = setTimeout(() => clip.classList.remove('on'), 1500); } };
-    pintaLat();
-    async function abrir() {
-      soltar(); grabarBtn.disabled = true; const yo = ++token;
+    if (recState) { if (performance.now() - (recState.ms || 0) > 600) pararGrabacion(); return; } // un doble clic no para la toma recién empezada
+    if (arrancandoRec || quitaAbierta || document.querySelector('.modal')) return;
+    arrancandoRec = true; // antes de cualquier espera: un segundo clic no abre otro micro
+    try {
+      await SES.lista;
+      try { await motor.resume(); } catch (e) { errorAudio(e); return; }
+      let stream;
       try {
-        const st = await motor.abrirMicro();
-        if (yo !== token || cerrado) { st.getTracks().forEach((t) => t.stop()); return; } // la ventana ya se cerró o se cambió de micro
-        stream = st; pintaLat(); pintaOir();
-        stopMon = await motor.monitorizarNivel(stream, meter);
-        grabarBtn.disabled = false;
-        avisoLatencia();
-        const ins = await motor.listarEntradas();
-        dev.fill([{ v: '', label: 'Micrófono predeterminado' }].concat(ins.map((d, k) => ({ v: d.deviceId, label: d.label || 'Micrófono ' + (k + 1) }))));
-        dev.set(motor.inputDevice || '');
-      } catch (e) {
-        info.className = 'callout'; info.style.borderColor = 'var(--accent)';
-        info.innerHTML = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? '<b>El navegador no deja usar el micrófono.</b> Pulsa el candado de la barra de direcciones → Micrófono → Permitir, y vuelve a abrir esta ventana.' : (e && e.name === 'NotFoundError' ? '<b>No encuentro ningún micrófono.</b> Conéctalo y vuelve a abrir esta ventana.' : 'No se pudo abrir el micrófono: ' + escapar(e.message || String(e)));
-        grabarBtn.disabled = true;
-      }
-    }
-    dev.el.addEventListener('change', () => { motor.inputDevice = dev.get(); motor.guardarAjustes(); abrir(); });
-    grabarBtn.addEventListener('click', async () => {
-      if (!stream || recState) return;
-      const de = desdeSel.get(), desde = de === 'trozo' ? trozo.a : de === 'cursor' ? motor.position() : 0, ct = cuenta.get();
-      lsSet(de === 'inicio' ? 'voxlite.cuenta' : 'voxlite.cuentaFrase', ct); lsSet('voxlite.metro', metro.get()); lsSet('voxlite.oirme', escuchar.get());
-      if (stopMon) { stopMon(); stopMon = null; }
-      const coro = S.tomas.length > 0 && comoCoro.get();
-      arrancando = true; m.close();
-      try { await empezarGrabacion({ stream, desde, hasta: de === 'trozo' ? trozo.b : null, compases: ct === 'e' ? 0 : +ct, entrada: ct === 'e' ? 4 : 0, metronomo: metro.get(), oirme: escuchar.get(), oirVoces: coro, comoCoro: coro, aparte: S.tomas.length > 0 && destino.get() === 'aparte' }); }
-      catch (e) { if (stream) stream.getTracks().forEach((t) => t.stop()); errorAudio(e); }
-    });
-    abrir();
+        const vivo = armado && armado.stream && armado.stream.getAudioTracks().some((t) => t.readyState === 'live');
+        if (armado && !vivo && !armado.abriendo) armar(false); // el micro preparado se cortó: se abre otro
+        if (armado && vivo) { if (armado.stopMon) { armado.stopMon(); armado.stopMon = null; } stream = armado.stream; }
+        else stream = await motor.abrirMicro();
+      } catch (e) { avisoMicro(e); return; }
+      if (!lsGet('voxlite.tipAuris', false)) { lsSet('voxlite.tipAuris', true); toast('Graba con <b>auriculares</b>, para que la base no se cuele en el micro. Para parar: ■, ● o la barra espaciadora.', 'info', 7000); }
+      if (motor.base) editor.rejillaYa(); // antes de que suene nada: la cuenta atrás cae en la canción
+      const trozo = motor.loop && motor.loop.b - motor.loop.a >= 0.5 ? { a: motor.loop.a, b: motor.loop.b } : null;
+      const desde = trozo ? trozo.a : Math.max(0, motor.position()), cp = motor.compas(), pre = 4 * 60 / Math.max(20, cp.bpm || 120), conCancion = !!motor.base && desde >= pre - 1e-3 && desde - pre < motor.base.duration; // los 4 tiempos antes tienen que tener canción
+      const aparte = S.tomas.length > 0 && (desde >= 0.1 || S.tomas.includes(S.cons)); // desde el principio y sin CONSOLIDADO, la nueva pasa a sonar
+      const coro = !!S.grabarCoro && S.tomaSel >= 0; // «Grabar coros» (tarjeta Coros): se oyen tu principal y los coros, y la toma queda como coro
+      try { const ok = await empezarGrabacion({ stream, desde, hasta: trozo ? trozo.b : null, compases: conCancion ? 0 : 1, entrada: conCancion ? pre : 0, metronomo: !!motor.metro, oirme: 'no', aparte, oirVoces: coro, comoCoro: coro }); if (ok === false && !(armado && armado.stream === stream)) stream.getTracks().forEach((t) => t.stop()); }
+      catch (e) { if (stream) stream.getTracks().forEach((t) => t.stop()); if (armado && armado.stream === stream) { armado = null; pintaArm(); } errorAudio(e); }
+    } finally { arrancandoRec = false; }
   }
+  function avisoMicro(e) {
+    toast(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? '<b>El navegador no deja usar el micrófono.</b> Pulsa el candado de la barra de direcciones → Micrófono → Permitir, y vuelve a pulsar.'
+      : e && e.name === 'NotFoundError' ? '<b>No encuentro ningún micrófono.</b> Conéctalo y vuelve a pulsar.' : 'No se pudo abrir el micrófono: ' + escapar((e && e.message) || String(e)), 'warn', 9000);
+  }
+  // «Preparar micro»: abre el micro y enseña el nivel en el propio botón; después grabar es inmediato
+  async function armar(si) {
+    if (!si) { const a = armado; armado = null; if (a) { if (a.stopMon) a.stopMon(); if (a.stream && !(recState && recState.stream === a.stream)) a.stream.getTracks().forEach((t) => t.stop()); } pintaArm(); return; }
+    if (armado || recState) return;
+    const yo = armado = { abriendo: true }; pintaArm();
+    try {
+      await motor.resume(); const st = await motor.abrirMicro();
+      if (armado !== yo) { st.getTracks().forEach((t) => t.stop()); return; }
+      yo.stream = st; yo.abriendo = false; yo.stopMon = await motor.monitorizarNivel(st, nivelArm);
+      const pista = st.getAudioTracks()[0]; if (pista) pista.addEventListener('ended', () => { if (armado === yo && !(recState && recState.stream === st)) armar(false); });
+    } catch (e) { if (armado === yo) armado = null; avisoMicro(e); }
+    pintaArm();
+  }
+  function nivelArm(pk) { const db = 20 * Math.log10(pk + 1e-9); armLvl.style.height = D.clamp((db + 60) / 60, 0, 1) * 100 + '%'; armLvl.classList.toggle('rojo', pk > 0.98); }
+  function pintaArm() { btnArm.classList.toggle('on', !!armado); btnArm.setAttribute('aria-pressed', armado ? 'true' : 'false'); if (!armado) armLvl.style.height = '0'; }
   async function empezarGrabacion(o) {
     await SES.lista;
-    if (recState) return;
-    recState = { desde: o.desde, pos: o.desde, len: 0, stream: o.stream, arrancando: true, comoCoro: !!o.comoCoro, aparte: !!o.aparte, hasta: o.hasta || null, picos: [], monAntes: !!motor.mon };
+    if (recState) return false;
+    recState = { ms: performance.now(), desde: o.desde, pos: o.desde, len: 0, stream: o.stream, arrancando: true, comoCoro: !!o.comoCoro, aparte: !!o.aparte, hasta: o.hasta || null, picos: [], monAntes: !!motor.mon };
     const yo = recState; let r;
     motor.onRecChunk = (d, total) => { const a = total - d.length; for (let i = 0; i < d.length; i++) { const k = (a + i) >> 10, v = Math.abs(d[i]); if (!(yo.picos[k] >= v)) yo.picos[k] = v; } };
     try {
@@ -1414,6 +1394,7 @@
     try { res = await motor.pararGrabacion(); } catch (e) { errorAudio(e); }
     if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
     finEscucha(st); recState = null;
+    if (armado && armado.stream === st.stream) { armado = null; armar(true); } // sigue preparado para la siguiente toma
     if (st.cancelar) { dibujarOnda(); return; }
     if (!res || res.buffer.duration < 0.5) { toast('La grabación era demasiado corta y no se ha guardado.', 'warn'); dibujarOnda(); return; }
     let pk2 = 0; const d = res.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk2) pk2 = a; }
@@ -1762,7 +1743,15 @@
       finally { calBtn.disabled = false; }
     });
     const proc = (k, label, ay) => Switch({ label, value: motor.proc[k], ayuda: ay, onChange: (v) => { motor.proc[k] = v; motor.guardarAjustes(); } }).el;
-    modal({ title: 'Audio y latencia', icon: 'gear', wide: false, body: h('div', { class: 'stack' }, out,
+    const dev = Select({ label: 'Micrófono', options: [{ v: '', label: 'Micrófono predeterminado' }], ayuda: 'Elige tu micrófono o tu interfaz de audio.', onChange: (v) => { motor.inputDevice = v; motor.guardarAjustes(); if (armado) { armar(false); armar(true); } } });
+    const llenarMicros = (l) => { dev.fill([{ v: '', label: 'Micrófono predeterminado' }].concat(l.filter((x) => x.deviceId).map((x, k) => ({ v: x.deviceId, label: x.label || 'Micrófono ' + (k + 1) })))); dev.set(motor.inputDevice || ''); };
+    (async () => { // sin haber abierto el micro, el navegador no da los nombres: se abre un momento y se vuelve a mirar
+      try {
+        let l = await motor.listarEntradas(); llenarMicros(l);
+        if (!l.some((x) => x.label)) { const usar = armado && armado.stream, st = usar || await motor.abrirMicro(); l = await motor.listarEntradas(); if (!usar) st.getTracks().forEach((t) => t.stop()); llenarMicros(l); }
+      } catch (e) { /* sin permiso: queda el predeterminado */ }
+    })();
+    modal({ title: 'Audio y latencia', icon: 'gear', wide: false, body: h('div', { class: 'stack' }, h('div', { class: 'field' }, h('label', null, 'Micrófono'), dev.el), out,
       h('div', { class: 'callout info' }, h('b', null, 'Calibrar: '), 'quítate los auriculares, sube los altavoces a volumen normal y acerca el micro. Sonarán 8 clics; EpicStudio mide cuánto tardan en ir y volver y lo descuenta de cada toma para que tu voz caiga exacta sobre la base. Hazlo una vez por equipo.'),
       h('div', { class: 'row' }, calBtn, h('button', { class: 'btn', onclick: () => { L.calibrada = null; motor.guardarAjustes(); pinta(); calTxt.textContent = 'Calibración borrada: se usa la estimación.'; } }, 'Borrar calibración')), calTxt,
       h('div', { class: 'row' }, ajuste.el, h('div', { class: 'tip grow' }, 'Después de calibrar no suele hacer falta. Si aun así notas la voz desplazada, mueve el ajuste fino y graba otra toma. Para mover una toma ya grabada, usa «Tomas» en el modo avanzado.')),
@@ -1790,11 +1779,11 @@
       h('h3', null, '2 · Carga y graba'),
       paso('m3', 'Carga la base.', 'Botón <b>Cargar base</b> o arrastra el archivo a la ventana. El tempo (BPM) se detecta solo.'),
       ...(window.QuitaVoz && QuitaVoz.visible ? [paso('m3b', 'Quita la voz de la canción (opcional).', 'Si tu canción lleva voz, pulsa <b>Quitar la voz de la canción</b>: te queda la música como base. Se hace en tu dispositivo y la canción no se sube a ningún sitio. La primera vez descarga hasta 84 MB. También quita los coros. Con el mismo botón puedes <b>volver a la canción original</b> o <b>poner la pista sin voz</b> hasta que cierres o recargues la página.')] : []),
-      paso('m4', 'Graba.', 'Botón <b>●</b> o <b>Grabar</b>. Elige el micro, mira que la barra no toque el rojo y pulsa <b>Empezar a grabar</b>. Hay cuenta atrás de 1 compás. Para parar: <b>■</b> o barra espaciadora.', 'si la barra se queda en verde muy flojo, sube la ganancia de tu interfaz; si toca el rojo, bájala.'),
+      paso('m4', 'Graba.', 'Pon el cursor donde quieras empezar y pulsa <b>●</b> (o <b>Mayús + espacio</b>). Graba al momento: antes suenan <b>4 tiempos</b> de la canción para que entres a tiempo (al principio, 4 clics). Para parar: <b>■</b>, <b>●</b> o la barra espaciadora. Si quieres ver tu nivel antes, pulsa el botón del <b>micro</b>, al lado del ●. El micrófono se elige en <b>Audio</b> (el engranaje).', 'en el botón del micro, la barra verde no debe llegar arriba (se pone roja). Si casi no se mueve, sube la ganancia de tu interfaz; si se pone roja, bájala.'),
       paso('m5', 'Haz varias tomas y quédate con la mejor.', 'Cada grabación es una toma nueva. Elige la buena en la lista (la principal). Las demás puedes marcarlas como <b>Coro</b>: suenan con la principal, cada una con su volumen y su lado.'),
-      paso('m5b', 'Graba una sola frase sin cambiar el resto.', 'Arrastra en la regla del visor para marcar la frase y pulsa <b>●</b>. Con <b>Solo el trozo marcado</b> empieza y para sola. <b>Oír 4 s antes</b> te mete en la canción con tu voz de antes. <b>Guardarla aparte</b> deja igual lo que suena.', 'al terminar se abren las pistas con la frase nueva elegida. Si te gusta, pulsa <b>Al consolidado</b>.'),
-      paso('m5c', 'Junta lo mejor en CONSOLIDADO.', 'Botón <b>Editar clips</b>, debajo del visor. <b>Arrastra</b> a CONSOLIDADO lo que te guste o elige el clip y pulsa <b>Al consolidado</b>. Con <b>Marcar trozo</b> eliges solo una parte de una toma. Con <b>Copiar mi voz</b> empiezas con la voz que suena y cambias solo algunas frases. Grabar nunca cambia el CONSOLIDADO. Los bordes de cada clip recortan o recuperan audio, y puedes cortar, mover, duplicar, borrar y cambiar el volumen y los fundidos. Todo se puede <b>deshacer</b> mientras no cierres la página, y tus grabaciones no se tocan. Con <b>Oír</b> eliges qué pista suena. La regla cuenta <b>compases</b> (salen solos del tempo de la base). El <b>Imán</b> viene apagado: enciéndelo y los clips saltan de tiempo en tiempo sin perder el compás. Atajos: <b>Alt + arrastrar</b> copia, los <b>cuadraditos</b> de arriba del clip hacen la entrada y la salida suaves, <b>Ctrl+C / Ctrl+V</b> copia y pega en el cursor, y <b>Alt + flechas</b> corre el clip un poco (con imán, un tiempo; con Mayúsculas, un compás).', 'se exporta la pista que pone <b>Suena</b>. Si no es el CONSOLIDADO, la ventana de exportar te avisa. En el móvil, toca primero el clip y luego arrástralo.'),
-      paso('m5d', 'Escúchate en directo (opcional).', 'Botón de los <b>auriculares</b>, arriba. Te oyes con el menor retraso posible, estés grabando o no, con <b>volumen hasta +30 dB</b> y un limitador, para oírte fuerte sin subir la ganancia del micro. También tienes <b>compresión, reverb, brillo, cuerpo y quitar ruido</b>. No se graban, y la compresión y el limitador no necesitan esperar a lo que viene después. Sube el volumen poco a poco. Siempre con auriculares: con altavoces pita (si lo detecta, se apaga solo). Al grabar puedes elegir <b>Directo</b> o <b>Con mis efectos</b>, que tiene más retraso.', 'mira el retraso aproximado: hasta 30 ms se canta bien. Con Bluetooth es mucho mayor. Si tu interfaz tiene escucha directa, es mejor usarla.'),
+      paso('m5b', 'Graba una sola frase sin cambiar el resto.', 'Arrastra en la regla del visor para marcar la frase y pulsa <b>●</b>. Graba solo ese trozo y para sola. Antes suenan 4 tiempos de la canción con tu voz de antes. La frase nueva se guarda aparte: lo que suena no cambia.', 'al terminar se abren las pistas con la frase nueva elegida. Si te gusta, pulsa <b>Al consolidado</b>.'),
+      paso('m5c', 'Junta lo mejor en CONSOLIDADO.', 'Botón <b>Editar clips</b>, debajo del visor. <b>Arrastra</b> a CONSOLIDADO lo que te guste o elige el clip y pulsa <b>Al consolidado</b>. Con <b>Marcar trozo</b> eliges solo una parte de una toma. Con <b>Copiar mi voz</b> empiezas con la voz que suena y cambias solo algunas frases. Grabar nunca cambia el CONSOLIDADO. Los bordes de cada clip recortan o recuperan audio, y puedes cortar, mover, duplicar, borrar y cambiar el volumen y los fundidos. Todo se puede <b>deshacer</b> mientras no cierres la página, y tus grabaciones no se tocan. Con <b>Oír</b> eliges qué pista suena. El botón del <b>metrónomo</b> (arriba, junto al bucle, o la tecla M) marca el ritmo de la base al escuchar y al grabar; no se oye en lo que exportas. La regla cuenta <b>compases</b> (salen solos del tempo de la base). El <b>Imán</b> viene apagado: enciéndelo y los clips saltan de tiempo en tiempo sin perder el compás. Atajos: <b>Alt + arrastrar</b> copia, los <b>cuadraditos</b> de arriba del clip hacen la entrada y la salida suaves, <b>Ctrl+C / Ctrl+V</b> copia y pega en el cursor, y <b>Alt + flechas</b> corre el clip un poco (con imán, un tiempo; con Mayúsculas, un compás).', 'se exporta la pista que pone <b>Suena</b>. Si no es el CONSOLIDADO, la ventana de exportar te avisa. En el móvil, toca primero el clip y luego arrástralo.'),
+      ...(ESCUCHA_VISIBLE ? [paso('m5d', 'Escúchate en directo (opcional).', 'Botón de los <b>auriculares</b>, arriba. Te oyes con el menor retraso posible mientras escuchas la canción (al grabar se calla), con <b>volumen hasta +30 dB</b> y un limitador, para oírte fuerte sin subir la ganancia del micro. También tienes <b>compresión, reverb, brillo, cuerpo y quitar ruido</b>. No se graban, y la compresión y el limitador no necesitan esperar a lo que viene después. Sube el volumen poco a poco. Siempre con auriculares: con altavoces pita (si lo detecta, se apaga solo).', 'mira el retraso aproximado: hasta 30 ms se canta bien. Con Bluetooth es mucho mayor. Si tu interfaz tiene escucha directa, es mejor usarla.')] : []),
       h('h3', null, '3 · Mezcla'),
       paso('m6', 'Elige estilo y escucha.', 'Al grabar se hace sola la <b>mezcla automática</b> (nivel, barro, resonancias, eses y volumen frente a la base). Cambia de estilo mientras suena. Los estilos de Áleran dejan tu voz <b>metida en la pista</b>, como en un disco, con los efectos floreciendo entre frases; casi todos llevan el <b>vocal rider</b>, que sube solo las frases que cantas más flojas.', 'lee «Lo que he ajustado»: te explica qué ha hecho con tu voz.'),
       paso('m6b', 'Afina tu voz (opcional).', 'Perilla <b>Afinación</b> en «Ajustes a tu gusto»: 0 % = apagada. Al soltarla, EpicStudio analiza tu toma entera y en un momento suena afinada (no es en directo). Lleva el centro de cada nota a su sitio respetando tu vibrato y tus deslizamientos, y afina respecto a la <b>base</b>. 30–60 % suena natural; 100 % deja las notas clavadas. En el modo avanzado (<b>1 · Voz → Afinador</b>) eliges la velocidad y la escala de la canción.', 'compara con <b>Bypass</b>: la voz debe sonar igual de natural, solo más afinada. Si oyes voz «robótica», baja la Cantidad o la Velocidad. Si la tarjeta dice que tu toma entera estaba más alta o más baja que la base, puede que grabaras con la base en otra afinación.'),
@@ -1841,10 +1830,11 @@
     ['g25', 'Realce y brillo', 'En el avanzado, con la mezcla automática hecha, enciende y apaga el Realce. ¿La banda «Aire» de la EQ baja al encenderlo y vuelve al apagarlo (sin brillo de más)?'],
     ['g26', 'Modo avanzado ordenado', 'Pasa por las 5 etapas en tu pantalla y en el móvil. ¿Las tarjetas encajan sin huecos? ¿Encuentras lo que buscas? Abre «Más ajustes» en alguna y prueba «Ver todo».'],
     ['g27', 'Compresor en directo', 'Dale play y mira la gráfica de los compresores: ¿la bola recorre la curva y se ve cuánto comprime?'],
-    ['g34', 'Grabar una frase', 'Marca una frase en la regla y grábala con «Oír 4 s antes» y «Guardarla aparte». ¿Entras a tiempo, para sola y sigue sonando tu voz de antes?'],
+    ['g34', 'Grabar sin ventana', 'Pon el cursor a mitad de canción y pulsa ● (o Mayús + espacio). ¿Suenan 4 tiempos antes y entras a tiempo? Marca una frase en la regla y graba otra vez: ¿graba solo ese trozo, para sola y sigue sonando tu voz de antes? Prueba también el botón del micro para ver tu nivel.'],
     ['g35', 'CONSOLIDADO y clips', 'Lleva frases de varias tomas a CONSOLIDADO. Corta, mueve, recorta, deshaz y recarga la página. ¿Se oyen limpias las uniones y vuelve todo igual? Pruébalo también en el móvil.'],
-    ['g36', 'Escucharme', 'Con auriculares de cable, enciende el botón de los auriculares y prueba el Volumen y los efectos. ¿Te oyes fuerte sin subir la ganancia del micro? ¿El retraso te deja cantar a gusto? ¿Al grabar con «Directo» la toma cae a tiempo?'],
+    ...(ESCUCHA_VISIBLE ? [['g36', 'Escucharme', 'Con auriculares de cable, enciende el botón de los auriculares y prueba el Volumen y los efectos. ¿Te oyes fuerte sin subir la ganancia del micro? ¿El retraso te deja cantar a gusto?']] : []),
     ['g38', 'Rejilla e imán', 'Carga una base con batería y abre «Editar clips». ¿Los números de la regla (compases) caen en los golpes fuertes? Enciende el «Imán»: ¿los clips saltan de tiempo en tiempo y siguen a tiempo? Prueba los cuadraditos de arriba (entrada y salida suaves), Alt + arrastrar (copiar) y Ctrl+C / Ctrl+V.'],
+    ['g39', 'Metrónomo', 'Pulsa el botón del metrónomo (arriba, junto al bucle) y dale play con una base. ¿Los golpes caen con la batería? ¿El primero de cada compás suena más agudo? Graba con «1 compás» de cuenta: ¿entras a tiempo? Exporta: el metrónomo no debe oírse.'],
     ['g37', 'Exportar y presets', 'Exporta una canción entera en WAV y en MP3: ¿cuánto tarda? Guarda un preset, cámbiale el nombre y sobrescríbelo. ¿Algún error?'],
     ['g31', 'Afinador', 'Con una toma cargada, sube «Afinación» (modo sencillo) al 50 % y suelta: en un momento suena afinada. ¿Suena natural, sin voz robótica? ¿El vibrato sigue igual? Prueba 100 % y compara con Bypass. Exporta y comprueba que la exportación suena afinada.'],
     ['g28', 'Coros', 'Graba dos o más tomas. Deja una como principal y pulsa «Coro» en otra. ¿Suenan juntas? Mueve su Volumen y Panorama mientras suena. En «5 · Mezcla → Coros», ¿Más reverb los mete al fondo? ¿Se exportan?'],
@@ -2143,13 +2133,15 @@
     if (e.defaultPrevented) return; // ya lo ha usado una perilla u otro control
     if (document.querySelector('.modal')) return;
     if (e.target.closest && e.target.closest('input, textarea, select, .modal')) return;
-    if (e.target.closest && e.target.closest('[role="switch"], button') && (e.code === 'Space' || e.key === 'Enter')) return; // el interruptor o botón usa su propia tecla
+    if (e.target.closest && e.target.closest('[role="switch"], button') && (e.code === 'Space' || e.key === 'Enter') && !e.shiftKey && !e.target.closest('.transport, .edtrans')) return; // el interruptor o botón usa su propia tecla (en el transporte, la barra espaciadora es play)
     if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) rehacer(); else deshacer(); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); rehacer(); return; }
     if (editor.tecla(e)) { e.preventDefault(); return; }
-    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.code === 'Space' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) abrirGrabacion(); } // como en Audition
+    else if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); abrirGrabacion(); }
     else if (e.key === 'Home') { if (!grabando()) motor.seek(0); }
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); ponerMetro(!motor.metro); }
   });
   // el navegador puede suspender el audio al cambiar de pestaña en móviles
   document.addEventListener('visibilitychange', () => { if (!document.hidden && motor.ctx && motor.ctx.state === 'suspended' && (motor.playing || motor.mon)) motor.ctx.resume(); if (!document.hidden && motor.mon) motor.mon.revisa(); });
@@ -2172,7 +2164,7 @@
     if ((window.VOX_BASES_ALERAN || []).length) selBases.fill([{ v: '', label: 'Elegir…' }].concat(window.VOX_BASES_ALERAN.map((b, i) => ({ v: String(i), label: b.nombre }))));
     sincObjetivo();
     cambiarModo(S.modo);
-    pintarTomas(); actualizarCabecera(); if (lsGet('voxlite.editor', false) === true) abrirEditor(true);
+    pintarTomas(); actualizarCabecera(); if (lsGet('voxlite.editor', false) === true) abrirEditor(true); if (lsGet('voxlite.metroOn', false) === true) ponerMetro(true); pintarBotonRec();
     requestAnimationFrame(frame);
     (async () => {
       for (;;) { // sin audio no se puede abrir la sesión: se explica y se puede reintentar (nada se guarda mientras tanto)
@@ -2187,7 +2179,7 @@
     window.addEventListener('hashchange', leerHash);
     clearTimeout(saveT); HIST.ultimo = foto(); HIST.guardado = HIST.ultimo; pintarHistorial();
     // ganchos para las pruebas automáticas
-    window.VoxApp = { S, motor, efectivos, refresh, push, nuevaToma, ponerBase, mezclaAuto, exportar, elegirPreset, cambiarModo, empezarGrabacion, pararGrabacion, recibirPreset, cambiarAB, guardarSesion, guardarSesionYa, SES, leerCopias, recuperarCopia, borrarCopia, editor, editar, abrirEditor, deshacer, rehacer, FU, HIST, get recState() { return recState; } };
+    window.VoxApp = { S, motor, efectivos, refresh, push, nuevaToma, ponerBase, mezclaAuto, exportar, elegirPreset, cambiarModo, empezarGrabacion, pararGrabacion, recibirPreset, cambiarAB, guardarSesion, guardarSesionYa, SES, leerCopias, recuperarCopia, borrarCopia, editor, editar, abrirEditor, abrirEscucha, deshacer, rehacer, FU, HIST, get recState() { return recState; } };
   }
   arrancar();
 })();

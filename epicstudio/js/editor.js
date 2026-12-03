@@ -93,6 +93,13 @@
       }, 80);
       return c ? c.r : null; // mientras se calcula la nueva, la de antes
     }
+    // la rejilla ya, sin esperar (grabar, metrónomo): si no está calculada, se calcula ahora
+    function rejillaYa() {
+      const b = motor.base; if (!b || !window.Analisis || !Analisis.compas) return null;
+      const k = S.params.bpm + (S.bpmManual ? 'm' : ''), c = rejCache.get(b); if (c && c.k === k) return c.r;
+      let r = null; try { r = Analisis.compas(b, S.params.bpm, S.bpmManual); } catch (e) { r = null; }
+      rejCache.set(b, { k, r }); sucio = true; return r;
+    }
     // el paso más fino que se ve bien con este zoom: compás, tiempo, corchea o semicorchea
     function pasoRej(r, minPx) { const b = 60 / r.bpm; let p = b * 4; for (const x of [b * 4, b, b / 2, b / 4]) if (x * pps >= minPx) p = x; return p; }
     const rejImán = () => (iman ? rejilla() : null);
@@ -407,7 +414,7 @@
       abrir(si) { abierto = !!si; el.classList.toggle('hidden', !abierto); if (abierto) { pintar(); requestAnimationFrame(medir); } else { cancelar(); previa = null; } },
       elegirTodo(t) { sel = { t, ids: t.clips.map((c) => c.id) }; rango = null; pintar(); },
       reiniciar() { cancelar(); sel = rango = previa = null; auto = true; caja.scrollLeft = 0; pintar(); },
-      medir, get estado() { return { sel, rango, pps, pistas, modo, previa, iman, rej: rejilla() }; },
+      medir, rejilla, rejillaYa, get estado() { return { sel, rango, pps, pistas, modo, previa, iman, rej: rejilla() }; },
     };
   };
 })();

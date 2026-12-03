@@ -215,6 +215,7 @@ function micSource(ctx, stream) {
       const pos = from !== undefined ? from : this.pos;
       const when = this.ctx.currentTime + 0.05;
       this._sources(pos, when);
+      this._callarMetro(true);
       this.playing = true; this.t0 = when; this.p0 = pos;
       this._tick();
     }
@@ -223,9 +224,10 @@ function micSource(ctx, stream) {
       const p = this.position(), dur = this.duracion();
       if (this.loop && !this.rec && p >= this.loop.b) { this.play(this.loop.a); return; } // al grabar no se repite: la toma iría desfasada
       if (p > dur + 2.5 && !this.rec) { this.stop(); this.pos = 0; if (this.onEnd) this.onEnd(); return; }
-      this._raf = setTimeout(() => this._tick(), 40);
+      this._metro();
+      this._raf = setTimeout(() => this._tick(), 25);
     }
-    stop() { if (this.playing) this.pos = this.position(); this.playing = false; this._stopSources(); clearTimeout(this._raf); }
+    stop() { if (this.playing) this.pos = this.position(); this.playing = false; this._stopSources(); clearTimeout(this._raf); this._callarMetro(true); }
     seek(t) { t = Math.max(0, t); if (this.playing) this.play(t); else this.pos = t; }
 
     // ── latencia ──
@@ -361,15 +363,30 @@ function micSource(ctx, stream) {
       return ent + sal;
     }
 
-    _click(when, acento) {
-      // los clics van directos a la salida: se retrasan lo mismo que la cadena para sonar junto a la base
+    // el clic del metrónomo de aleranvocals.es/herramientas (02/12): onda cuadrada aguda, 3000 Hz en el «1» y 2200 en los demás, 45 ms
+    _click(when, acento, deMetro) {
+      // los clics van directos a la salida (nunca se exportan): se retrasan lo mismo que la cadena para sonar junto a la base
       when += this.latencia / this.ctx.sampleRate;
-      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = acento ? 1760 : 1175; o.type = 'sine';
-      g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(acento ? 0.5 : 0.32, when + 0.002); g.gain.exponentialRampToValueAtTime(0.0008, when + 0.06);
-      o.connect(g); g.connect(ctx.destination); o.start(when); o.stop(when + 0.08);
-      this._clicks.push(o);
+      const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain(), pico = (acento ? 0.65 : 0.45) * (this.metroVol === undefined ? 0.7 : this.metroVol);
+      o.type = 'square'; o.frequency.value = acento ? 3000 : 2200;
+      g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(Math.max(0.0001, pico), when + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+      o.connect(g); g.connect(ctx.destination); o.start(when); o.stop(when + 0.06);
+      (this._clicks || (this._clicks = [])).push(o); if (deMetro) o._metro = true; o.onended = () => { const l = this._clicks, i = l ? l.indexOf(o) : -1; if (i >= 0) l.splice(i, 1); };
     }
+    // metrónomo mientras suena: programa los golpes que caen en los próximos instantes (más por delante con la pestaña oculta,
+    // porque el navegador frena los temporizadores). Sigue la rejilla de la base: compas() → { bpm, t0 }.
+    _metro() {
+      const on = !!this.metro || !!(this.rec && this.rec.opts.metronomo && this.metro === undefined); // el botón manda, también grabando
+      if (!on || !this.playing) { if (this._mSig != null) this._callarMetro(); return; }
+      const c = (this.compas && this.compas()) || { bpm: this.params.bpm || 120, t0: 0 }, beat = 60 / Math.max(20, c.bpm || 120);
+      const ahora = this.position(), hasta = ahora + (typeof document !== 'undefined' && document.hidden ? 2.5 : 0.2), fin = this.rec ? 1200 : this.duracion();
+      const desde = this.rec ? Math.max(ahora, this.p0) : ahora; // grabando, antes de «desde» suena la cuenta atrás, no esto
+      let k = this._mSig != null && this._mBeat === beat ? this._mSig : Math.ceil((desde - c.t0) / beat - 1e-6);
+      for (let t = c.t0 + k * beat; t < hasta && t <= fin; k++, t = c.t0 + k * beat) if (t >= desde - 0.005 && t >= 0) this._click(this.t0 + (t - this.p0), ((k % 4) + 4) % 4 === 0, true);
+      this._mSig = k; this._mBeat = beat;
+    }
+    // todo = también la cuenta atrás (al parar); sin «todo», solo los golpes del metrónomo (al apagar su botón)
+    _callarMetro(todo) { const l = this._clicks || []; for (const o of l.slice()) if (todo || o._metro) { try { o.stop(); } catch (e) { /* ya parado */ } } this._clicks = todo ? [] : l.filter((o) => !o._metro); this._mSig = null; }
 
     // ── grabación ──
     // opts: { desde, compases (cuenta atrás), entrada (segundos de canción antes de «desde», con tu voz de antes), metronomo, escucharme (con los efectos), stream, gananciaEntrada }
@@ -393,17 +410,14 @@ function micSource(ctx, stream) {
       };
       let monitor = null;
       if (opts.escucharme) { monitor = ctx.createGain(); monitor.gain.value = 1; mic.connect(monitor); monitor.connect(this.node, 0, 0); }
-      const bpm = this.params.bpm || 120, beat = 60 / bpm;
+      const cp = (this.compas && this.compas()) || { bpm: this.params.bpm || 120, t0: 0 }, beat = 60 / Math.max(20, cp.bpm || 120);
       const desde = Math.max(0, opts.desde || 0), entrada = Math.min(desde, Math.max(0, opts.entrada || 0)), pos0 = desde - entrada;
-      const pre = Math.max((opts.compases || 0) * 4 * beat, entrada);
+      const pre = Math.max(opts.compases ? (opts.compases * 4 + 1) * beat : 0, entrada);
       const T0 = ctx.currentTime + 0.25 + pre;
       this._clicks = [];
-      if (opts.compases) for (let k = 1; k <= opts.compases * 4; k++) this._click(T0 - k * beat, (k - 1) % 4 === 3);
-      if (opts.metronomo) {
-        const fin = this.base ? this.base.duration - desde : 600;
-        const primer = Math.ceil(desde / beat - 1e-9) * beat - desde;
-        for (let t = primer; t < Math.min(fin, 1200); t += beat) this._click(T0 + t, Math.round((desde + t) / beat) % 4 === 0);
-      }
+      // cuenta atrás: los últimos tiempos de la rejilla antes de «desde» (así enlaza con el metrónomo y con la base)
+      if (opts.compases) { const u = Math.ceil((desde - cp.t0) / beat - 1e-6) - 1; for (let j = 0; j < opts.compases * 4; j++) { const k = u - j; this._click(T0 + (cp.t0 + k * beat - desde), ((k % 4) + 4) % 4 === 0); } }
+      // el metrónomo durante la toma lo programa _metro() (en la rejilla de la base), igual que al reproducir
       // la base suena por la cadena (el alumno oye la mezcla), sin su voz anterior
       if (this.base) { const s = ctx.createBufferSource(); s.buffer = this.base; s.connect(this.node, 0, 1); if (pos0 < this.base.duration) s.start(T0 - entrada, pos0); this.srcB = s; }
       // grabando un coro: también suenan tu voz principal y los coros (por el bus de coros, que pasa por la misma cadena: la latencia no cambia)
@@ -422,6 +436,7 @@ function micSource(ctx, stream) {
     async pararGrabacion() {
       const r = this.rec; if (!r) return null;
       this.rec = null; // una segunda llamada (doble clic) ya no hace nada
+      clearTimeout(this._raf); this._callarMetro(true); // mientras llega el final, que no salte el bucle ni sigan los clics
       const ctx = this.ctx, sr = ctx.sampleRate;
       await new Promise((res) => { this._recDone = res; r.recNode.port.postMessage({ type: 'stop' }); setTimeout(res, 600); });
       this._recDone = null;

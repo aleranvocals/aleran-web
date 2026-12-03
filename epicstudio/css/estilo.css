@@ -96,6 +96,14 @@ svg[viewBox="0 0 24 24"] { max-width: 48px; max-height: 48px; }
 .tbtn.rec svg { color: var(--accent); }
 .tbtn.rec.armed { animation: pulso 1s infinite; background: radial-gradient(circle, #3a0a0e, #1c0b0c); }
 .tbtn.loop.on { color: var(--blue); border-color: rgba(63,182,198,0.6); }
+.tbtn.metro.on { color: var(--amber); border-color: rgba(242,193,78,0.6); }
+.tbtn.rec.coro { position: relative; }
+.tbtn.rec.coro::after { content: 'C'; position: absolute; right: 3px; bottom: 1px; font: 700 9px var(--mono); color: var(--amber); }
+.tbtn.arm { position: relative; overflow: hidden; }
+.tbtn.arm svg { position: relative; }
+.tbtn.arm .armlvl { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(63,182,120,0.45); transition: height 60ms linear; pointer-events: none; }
+.tbtn.arm .armlvl.rojo { background: rgba(208,32,46,0.8); }
+.tbtn.arm.on { color: #fff; border-color: rgba(63,182,120,0.8); box-shadow: 0 0 0 1px rgba(63,182,120,0.35); }
 @keyframes pulso { 50% { box-shadow: 0 0 18px rgba(208,32,46,0.8); } }
 .clock { font: 600 17px var(--mono); color: var(--copperHi); padding: 0 12px; min-width: 132px; text-align: center; letter-spacing: 0.02em; }
 .infoline { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -356,6 +364,11 @@ option, optgroup { background: #241b1b; color: var(--text); }
   .simple { grid-template-columns: 1fr; }
   .simple > :last-child { grid-column: span 1; }
   .clock { min-width: 0; font-size: 14px; padding: 0 6px; }
+}
+@media (max-width: 420px) {
+  .transport > .tbtn:first-child { display: none; } /* «Al principio»: en el móvil se vuelve tocando la regla */
+  .tbtn { width: 34px; height: 36px; }
+  .clock { font-size: 12.5px; padding: 0 4px; white-space: nowrap; letter-spacing: 0; }
   .content { padding: 10px; }
   .emblem { display: none; }
   .statusbar .marca { display: none; }
