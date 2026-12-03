@@ -47,7 +47,7 @@
     const bVol = Bar({ label: 'Volumen del clip', min: -24, max: 12, def: 0, value: 0, step: 0.5, fmt: fmt.db, ayuda: 'Sube o baja solo estos clips, antes de los efectos.', onChange: (v) => prueba({ g: v }), onEnd: () => confirmar() });
     const bEnt = Bar({ label: 'Entrada suave', min: 0, max: 3, def: 0, value: 0, curve: 2, step: 0.01, fmt: (v) => fmt.ms(v * 1000), ayuda: 'El clip entra poco a poco. A 0 ya hay un fundido mínimo para que no haga clic.', onChange: (v) => prueba({ fi: Math.round(v * sr()) }), onEnd: () => confirmar() });
     const bSal = Bar({ label: 'Salida suave', min: 0, max: 3, def: 0, value: 0, curve: 2, step: 0.01, fmt: (v) => fmt.ms(v * 1000), ayuda: 'El clip se va poco a poco.', onChange: (v) => prueba({ fo: Math.round(v * sr()) }), onEnd: () => confirmar() });
-    const filaClip = h('div', { class: 'edclip hidden' }, bVol.el, bEnt.el, bSal.el);
+    const filaClip = h('div', { class: 'edclip av hidden' }, bVol.el, bEnt.el, bSal.el);
     const pista = h('div', { class: 'tip edpista' });
     const el = h('div', { class: 'panel edpanel hidden' },
       h('div', { class: 'edbar' },
@@ -55,7 +55,7 @@
           h('button', { class: 'tbtn rec', 'aria-label': 'Grabar', ayuda: 'Grabar (tecla R). Para una sola frase: arrastra en la regla para marcarla y pulsa aquí.', onclick: () => A.grabar() }, icon('rec')),
           h('button', { class: 'tbtn', 'aria-label': 'Deshacer', ayuda: 'Deshacer (Ctrl+Z)', onclick: () => A.deshacer() }, icon('undo')),
           h('button', { class: 'tbtn', 'aria-label': 'Rehacer', ayuda: 'Rehacer (Ctrl+Y)', onclick: () => A.rehacer() }, icon('redo'))),
-        herr.el, bCortar, bCons, bDup, bBorrar, sIman.el, chipRej, h('div', { class: 'grow' }),
+        (herr.el.classList.add('av'), herr.el), bCortar, bCons, (bDup.classList.add('av'), bDup), bBorrar, (sIman.el.classList.add('av'), sIman.el), (chipRej.classList.add('av'), chipRej), h('div', { class: 'grow' }),
         h('div', { class: 'edtrans' }, h('button', { class: 'tbtn', 'aria-label': 'Alejar', ayuda: 'Ver más trozo de la canción', onclick: () => zoom(1 / 1.6) }, icon('zoomout')),
           h('button', { class: 'tbtn', 'aria-label': 'Ver todo', ayuda: 'Ver la canción entera', onclick: () => { auto = true; sucio = true; medir(); } }, icon('ancho')),
           h('button', { class: 'tbtn', 'aria-label': 'Acercar', ayuda: 'Ver más de cerca (también Ctrl + rueda)', onclick: () => zoom(1.6) }, icon('zoomin')))),
@@ -414,6 +414,8 @@
       abrir(si) { abierto = !!si; el.classList.toggle('hidden', !abierto); if (abierto) { pintar(); requestAnimationFrame(medir); } else { cancelar(); previa = null; } },
       elegirTodo(t) { sel = { t, ids: t.clips.map((c) => c.id) }; rango = null; pintar(); },
       reiniciar() { cancelar(); sel = rango = previa = null; auto = true; caja.scrollLeft = 0; pintar(); },
+      // modo sencillo: lo que allí no se ve (Marcar trozo, imán) se apaga, para que no actúe escondido
+      sencillo() { cancelar(); rango = null; if (modo !== 'mover') { modo = 'mover'; herr.set('mover'); } if (iman) { iman = false; sIman.set(false); } pintarBotones(); sucio = true; },
       medir, rejilla, rejillaYa, get estado() { return { sel, rango, pps, pistas, modo, previa, iman, rej: rejilla() }; },
     };
   };

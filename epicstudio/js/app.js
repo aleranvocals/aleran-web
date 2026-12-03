@@ -199,6 +199,7 @@
   const btnDeshacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Deshacer', ayuda: 'Deshacer el último cambio de la mezcla o de los clips (Ctrl+Z)', onclick: () => deshacer() }, icon('undo'));
   const btnRehacer = h('button', { class: 'btn iconbtn', 'aria-label': 'Rehacer', ayuda: 'Rehacer lo deshecho (Ctrl+Y)', onclick: () => rehacer() }, icon('redo'));
   const btnGuardarAj = h('button', { class: 'btn', ayuda: 'Guarda tus ajustes con un nombre: uno nuevo o encima de uno tuyo. Se cargarán al abrir EpicStudio.', onclick: () => guardarPreset() }, icon('save'), h('span', { class: 'lbltxt' }, 'Guardar ajustes'));
+  btnGuardarAj.classList.add('av');
   const histBar = h('div', { class: 'histbar' }, btnDeshacer, btnRehacer, btnGuardarAj);
   function pintarHistorial() {
     btnDeshacer.disabled = !HIST.atras.length; btnRehacer.disabled = !HIST.adelante.length;
@@ -257,19 +258,19 @@
   S.grabarCoro = lsGet('voxlite.grabarCoro', false) === true;
   function pintarBotonRec() { btnRec.classList.toggle('coro', !!S.grabarCoro); btnRec.dataset.ayuda = S.grabarCoro ? 'Grabar un CORO (lo activaste en la tarjeta Coros): mientras grabas suena tu voz principal. Para parar: ■, ● o la barra espaciadora.' : 'Grabar ya (R o Mayús+Espacio): empieza en el cursor y antes suenan 4 tiempos de la canción. Con un trozo marcado, graba solo ese trozo. Para parar: ■, ● o la barra espaciadora.'; }
   const armLvl = h('i', { class: 'armlvl' });
-  const btnArm = h('button', { class: 'tbtn arm', 'aria-label': 'Preparar micro', 'aria-pressed': 'false', ayuda: 'Prepara el micro: aquí mismo verás tu nivel (que no llegue arriba). Después, ● y a cantar.', onclick: () => armar(!armado) }, armLvl, icon('mic'));
+  const btnArm = h('button', { class: 'tbtn arm av', 'aria-label': 'Preparar micro', 'aria-pressed': 'false', ayuda: 'Prepara el micro: aquí mismo verás tu nivel (que no llegue arriba). Después, ● y a cantar.', onclick: () => armar(!armado) }, armLvl, icon('mic'));
   const btnLoop = h('button', { class: 'tbtn loop', 'aria-label': 'Bucle', ayuda: 'Repetir un trozo: arrastra sobre la regla del visor para elegirlo; este botón lo quita o lo pone', onclick: () => toggleLoop() }, icon('loop'));
   const btnMetro = h('button', { class: 'tbtn metro', 'aria-label': 'Metrónomo', 'aria-pressed': 'false', ayuda: 'Metrónomo: marca el ritmo de la canción mientras suena o grabas (tecla M). No se oye en lo que exportas.', onclick: () => ponerMetro(!motor.metro) }, icon('metro'));
   function ponerMetro(si) { motor.metro = !!si; btnMetro.classList.toggle('on', motor.metro); btnMetro.setAttribute('aria-pressed', motor.metro ? 'true' : 'false'); lsSet('voxlite.metroOn', motor.metro); }
   const ESCUCHA_VISIBLE = false; // 02/12, Áleran: «quita lo del monitoreo, tiene mucha latencia y no sirve». El código sigue: true lo devuelve
   const btnMon = h('button', { class: 'btn compacto', id: 'btnMon', 'aria-label': 'Escucharme en directo', ayuda: 'Escúchate en directo por los auriculares, con el menor retraso posible, estés grabando o no.', onclick: () => abrirEscucha() }, icon('headphones'), h('span', { class: 'lbltxt' }, 'Escucharme'));
   const topbar = h('div', { class: 'topbar' },
-    h('button', { class: 'btn', ayuda: 'Carga tu voz ya grabada (WAV, MP3, M4A…). Se coloca al principio de la canción.', onclick: () => elegirArchivo('voz') }, icon('mic'), h('span', { class: 'lbltxt' }, 'Cargar voz')),
-    h('button', { class: 'btn', ayuda: 'Carga la base instrumental (karaoke, pista o instrumental) sobre la que cantas.', onclick: () => elegirArchivo('base') }, icon('music'), h('span', { class: 'lbltxt' }, 'Cargar base')),
+    h('button', { class: 'btn av', ayuda: 'Carga tu voz ya grabada (WAV, MP3, M4A…). Se coloca al principio de la canción.', onclick: () => elegirArchivo('voz') }, icon('mic'), h('span', { class: 'lbltxt' }, 'Cargar voz')),
+    h('button', { class: 'btn av', ayuda: 'Carga la base instrumental (karaoke, pista o instrumental) sobre la que cantas.', onclick: () => elegirArchivo('base') }, icon('music'), h('span', { class: 'lbltxt' }, 'Cargar base')),
     h('div', { class: 'transport' }, h('button', { class: 'tbtn', 'aria-label': 'Al principio', ayuda: 'Volver al principio (tecla Inicio)', onclick: () => { if (!grabando()) motor.seek(0); } }, icon('home')), btnPlay,
       h('button', { class: 'tbtn', 'aria-label': 'Parar', ayuda: 'Parar', onclick: () => pararTodo() }, icon('stop')), btnArm, btnRec, btnLoop, btnMetro, clock),
-    h('div', { class: 'grow' }, infoLine),
-    h('div', { class: 'bpmbox', ayuda: bpmIn.dataset.ayuda }, h('span', { class: 'caps' }, 'BPM'), bpmIn),
+    h('div', { class: 'grow' }, h('div', { class: 'av' }, infoLine)),
+    h('div', { class: 'bpmbox av', ayuda: bpmIn.dataset.ayuda }, h('span', { class: 'caps' }, 'BPM'), bpmIn),
     ESCUCHA_VISIBLE ? btnMon : null,
     h('button', { class: 'btn compacto', 'aria-label': 'Audio', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
     h('button', { class: 'btn primary', ayuda: 'Exportar tu canción terminada (WAV o MP3)', onclick: () => abrirExportar() }, icon('download'), h('span', { class: 'lbltxt' }, 'Exportar')),
@@ -316,6 +317,17 @@
     tamSel.el, h('button', { class: 'btn sm ghost', onclick: () => acercaDe() }, 'Acerca de'));
   app.append(topbar, subbar, h('div'), main, statusbar);
   status.textContent = AYUDA_DEF; UI.bindHelp(status, AYUDA_DEF);
+  // móvil (03/12): el transporte y deshacer/rehacer flotan abajo, siempre a mano, como en las apps de audio y vídeo
+  const transporte = topbar.querySelector('.transport'), dock = h('div', { class: 'dock' });
+  const subirBotones = [...subbar.querySelectorAll(':scope > button')].reverse(); // en el móvil: Nueva canción, Manual y Modo suben a la barra de arriba
+  const sitioT = { p: transporte.parentNode, n: transporte.nextSibling }, sitioH = { p: histBar.parentNode, n: histBar.nextSibling };
+  function colocarDock() {
+    const movil = window.matchMedia('(max-width: 720px)').matches;
+    if (movil && transporte.parentNode !== dock) { dock.append(histBar, transporte); document.body.appendChild(dock); subirBotones.forEach((b) => topbar.insertBefore(b, topbar.firstChild)); }
+    else if (!movil && transporte.parentNode === dock) { sitioT.p.insertBefore(transporte, sitioT.n); subirBotones.slice().reverse().forEach((b) => subbar.appendChild(b)); sitioH.p.insertBefore(histBar, sitioH.n && sitioH.n.parentNode === sitioH.p ? sitioH.n : null); dock.remove(); }
+    document.body.classList.toggle('condock', movil);
+  }
+  window.matchMedia('(max-width: 720px)').addEventListener('change', colocarDock); colocarDock();
   [...topbar.querySelectorAll('svg')].forEach((s) => s.style.pointerEvents = 'none');
 
   // ───────────────────────── modo sencillo ─────────────────────────
@@ -341,7 +353,7 @@
   const presetDesc = h('div', { class: 'presetdesc' });
   const autoBtnS = h('button', { class: 'btn block', ayuda: 'Analiza tu voz (nivel, barro, resonancias, eses, tempo) y ajusta la mezcla para ti. Se hace sola al grabar.', onclick: () => mezclaAuto() }, icon('wand'), 'Mezcla automática');
   const autoNotas = h('div', { class: 'report' });
-  const objSelS = Select({ label: 'Volumen final', value: String(S.objetivo), options: OBJETIVOS(), ayuda: 'Lo fuerte que sonará la canción exportada. Streaming (−14) es lo normal para Spotify y YouTube.', onChange: (v) => { S.objetivo = v === 'none' ? null : +v; sincObjetivo(); guardarEstado(); } });
+  const objSelS = Select({ label: 'Volumen final', value: String(S.objetivo), options: OBJETIVOS().map((o) => ({ v: o.v, label: o.label.replace(/ · −\d+ LUFS$/, '').replace('Sin normalizar (tal cual suena)', 'Tal cual suena') })), ayuda: 'Lo fuerte que sonará la canción exportada. Streaming (−14) es lo normal para Spotify y YouTube.', onChange: (v) => { S.objetivo = v === 'none' ? null : +v; sincObjetivo(); guardarEstado(); } });
   const expRes = h('div', { class: 'report' });
 
   function OBJETIVOS() {
@@ -358,48 +370,68 @@
     REG.push({ src: 'p', path: 'afinador', w: { set: (a) => w.set(a.on ? a.cantidad : 0) } });
     return w.el;
   }
+  // ── modo sencillo (03/12, pedido de Áleran): «súper hiper mega sencillo». Para quien solo sabe usar las notas de voz del móvil:
+  // tres pasos, pocos botones con texto, unos pocos deslizadores y los estilos. Las explicaciones van detrás de un «?».
+  // Todo lo demás (perillas, medidores, mezclador, rejilla…) está en el modo avanzado.
+  function ayudaQ(titulo, ...textos) {
+    const pop = h('div', { class: 'qpop' }, ...textos.map((t) => h('div', { class: 'desc', html: t })));
+    const btn = h('button', { class: 'qbtn', 'aria-label': 'Ayuda: ' + titulo, ayuda: '¿Qué es «' + titulo + '»? Toca para leerlo.', onclick: (e) => { e.stopPropagation(); const on = !pop.classList.contains('on'); document.querySelectorAll('.qpop.on').forEach((x) => x.classList.remove('on')); pop.classList.toggle('on', on); } }, '?');
+    return h('span', { class: 'qwrap' }, btn, pop);
+  }
+  // deslizador del modo sencillo, unido a los «ajustes a tu gusto» (se suman al estilo)
+  function DZ(path, label, min, max, o = {}) {
+    const w = Bar(Object.assign({ label, min, max, def: 0, value: val('m', path), onChange: (v) => cambio('m', path, v) }, o));
+    bind('m', path, w); w.el.classList.add('dz'); return w.el;
+  }
+  function afinacionDZ() {
+    const a0 = S.params.afinador;
+    const w = Bar({ label: 'Afinación', min: 0, max: 100, def: 0, value: a0.on ? a0.cantidad : 0, fmt: (v) => (v ? Math.round(v) + ' %' : 'Apagada'), step: 1,
+      ayuda: 'Afina tu voz con suavidad. Entre 30 y 60 % suena natural.',
+      onChange: (v) => { const a = S.params.afinador; a.on = v > 0; if (v > 0) a.cantidad = v; S.modificado = true; push(); visibilidad(); } });
+    REG.push({ src: 'p', path: 'afinador', w: { set: (a) => w.set(a.on ? a.cantidad : 0) } });
+    w.el.classList.add('dz'); return w.el;
+  }
+  function cabeza(n, titulo, sub, q) {
+    return h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st' + n }, String(n)), h('div', { class: 'grow' }, h('h2', null, titulo), sub ? h('div', { class: 'sub' }, sub) : null), q || null);
+  }
   function colSimple() {
-    const movilSw = Switch({ value: S.params.corrector.on, ayuda: 'Encender «Grabación con móvil»', onChange: (v) => cambio('p', 'corrector.on', v) }); bind('p', 'corrector.on', movilSw);
+    const movilSw = Switch({ value: S.params.corrector.on, label: 'Grabé con el móvil', ayuda: 'Enciéndelo si grabaste con el móvil o un micro sencillo: quita ruido y mejora el sonido.', onChange: (v) => cambio('p', 'corrector.on', v) }); bind('p', 'corrector.on', movilSw);
     const c1 = h('div', { class: 'panel stack' },
-      h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st1' }, '1'), h('div', null, h('h2', null, 'Graba tu voz'), h('div', { class: 'sub' }, 'Carga la base y graba encima. O arrastra tus archivos.'))),
-      h('button', { class: 'btn lg block', ayuda: 'Carga la base instrumental sobre la que vas a cantar.', onclick: () => elegirArchivo('base') }, icon('music'), 'Cargar la base'),
-      baseOk, botonQuitaVoz('btn block'),
+      cabeza(1, 'Graba tu voz', null, ayudaQ('Graba tu voz',
+        '<b>1.</b> Pulsa <b>Cargar la base</b> y elige la música sobre la que vas a cantar.',
+        '<b>2.</b> Ponte auriculares y pulsa <b>● Grabar</b>. Antes de empezar suenan 4 tiempos para que entres a tiempo. Para parar, pulsa <b>■</b> o la barra espaciadora.',
+        '<b>3.</b> ¿Te has equivocado? Graba otra vez: se guardan todas y eliges la que más te guste.',
+        '¿Ya tenías tu voz grabada (por ejemplo, una nota de voz)? Pulsa <b>Cargar mi voz</b>.')),
+      h('button', { class: 'btn lg block', ayuda: 'Elige la música sobre la que vas a cantar.', onclick: () => elegirArchivo('base') }, icon('music'), 'Cargar la base'),
+      baseOk,
       (window.VOX_BASES_ALERAN || []).length ? h('div', { class: 'field' }, h('label', null, 'O elige una base de Áleran'), selBases.el) : null,
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary lg grow', ayuda: 'Grabar tu voz mientras suena la base. Usa auriculares.', onclick: () => abrirGrabacion() }, icon('rec'), 'Grabar'),
-        h('button', { class: 'btn lg', ayuda: 'Si ya grabaste tu voz en otro sitio, cárgala aquí.', onclick: () => elegirArchivo('voz') }, icon('mic'), 'Cargar voz')),
+      h('button', { class: 'btn primary xl block', ayuda: 'Grabar tu voz con la música sonando. Usa auriculares.', onclick: () => abrirGrabacion() }, icon('rec'), 'Grabar'),
+      h('button', { class: 'btn block', ayuda: 'Si ya tienes tu voz grabada (una nota de voz, por ejemplo), cárgala aquí.', onclick: () => elegirArchivo('voz') }, icon('mic'), 'Cargar mi voz'),
       vozOk, listaTomasS,
-      h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' }, ayuda: 'Si grabaste con el móvil o un micro sencillo: quita el ruido de fondo, acerca tu voz al sonido de un micro de estudio y recupera agudos. Está apagada: enciéndela solo si la necesitas.' }, movilSw.el, h('span', null, 'Grabación con móvil')),
-      h('div', { class: 'tip' }, 'Consejo: graba con auriculares y canta a un palmo del micro. Si te equivocas, graba otra toma: se guardan todas y eliges la mejor.'));
+      h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' } }, movilSw.el, ayudaQ('Grabé con el móvil', 'Si grabaste con el móvil o con un micro sencillo, enciéndelo: quita el ruido de fondo y hace que tu voz suene más a estudio. Si grabaste con un buen micro, déjalo apagado.')),
+      h('div', { class: 'row' }, botonQuitaVoz('btn sm'), ayudaQ('Quitar la voz', '¿Solo tienes la canción con la voz del cantante? Cárgala como base y pulsa <b>Quitar la voz de la canción</b>: te deja solo la música. Se hace en tu ordenador; no se sube a ningún sitio.')),
+      siguiente(1, 'Siguiente: elige tu sonido'));
     const c2 = h('div', { class: 'panel stack' },
-      h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st2' }, '2'), h('div', null, h('h2', null, 'Escucha y elige estilo'), h('div', { class: 'sub' }, 'Dale play: la mezcla suena en directo mientras tocas.'))),
-      h('div', { class: 'bigplay' }, h('button', { 'aria-label': 'Reproducir', onclick: () => togglePlay() }, icon('play')), h('div', null, h('div', { class: 'caps', style: { color: 'var(--text)', fontSize: '12px' } }, 'Dale play'), h('div', { class: 'dim', style: { fontSize: '12px' } }, 'Cambia de estilo mientras suena.'))),
-      h('div', { class: 'field' }, h('label', null, 'Estilo'), presetSel.el), presetDesc,
-      autoBtnS, autoNotas,
-      h('div', { class: 'caps', style: { marginTop: '8px' } }, 'Ajustes a tu gusto (opcional)'),
-      h('div', { class: 'knobrow' },
-        K('realce', 'Realce', 0, 100, { src: 'm', fmt: fmt.pct, step: 1, ayuda: 'Voz de radio en un mando: comprime en tres bandas hacia abajo y hacia arriba (lo flojo sube, lo fuerte baja), quita golpes de «p» y le da presencia y aire. Se suma a lo que traiga el estilo; 0 % = como viene el estilo.' }),
-        K('delante', 'Voz delante', -6, 6, { src: 'm', fmt: fmt.db, step: 0.1, ayuda: 'Más a la derecha: tu voz más alta respecto a la base (y la base le hace hueco).' }),
-        K('brillo', 'Brillo', -6, 6, { src: 'm', fmt: fmt.db, step: 0.1, ayuda: 'Agudos y aire de la voz. A la izquierda, más oscura; a la derecha, más brillante.' }),
-        K('cuerpo', 'Cuerpo', -6, 6, { src: 'm', fmt: fmt.db, step: 0.1, ayuda: 'Graves de la voz (180 Hz). Da peso; si te pasas, suena a «bola».' }),
-        K('compresion', 'Compresión', -100, 100, { src: 'm', fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + ' %', step: 1, ayuda: 'Cuánto se igualan las partes flojas y fuertes. Más = voz más pegada y constante.' }),
-        K('reverb', 'Reverb', -20, 20, { src: 'm', fmt: fmt.db, step: 0.5, ayuda: 'Cantidad de sala/placa (va en paralelo: tu voz seca no se toca). A la izquierda, voz más seca y cercana.' }),
-        K('eco', 'Eco', -20, 20, { src: 'm', fmt: fmt.db, step: 0.5, ayuda: 'Cantidad de eco (delay) a tempo, en paralelo a tu voz.' }),
-        K('ancho', 'Anchura', 0, 100, { src: 'm', fmt: fmt.pct, step: 1, ayuda: 'Abre la voz en estéreo con copias muy cercanas (doblador). En el centro sigue estando tu voz.' }),
-        K('pausas', 'Efecto en pausas', -100, 100, { src: 'm', fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + ' %', step: 1, ayuda: 'A la derecha: el eco y la reverb se apartan mientras cantas y florecen en los huecos entre frases. A la izquierda: el efecto se queda pegado a la voz también al cantar.' }),
-        K('suavizar', 'Suavizar', 0, 100, { src: 'm', fmt: fmt.pct, step: 1, ayuda: 'Quita lo estridente: baja en cada momento solo las frecuencias que pinchan o raspan (como Soothe), sin apagar la voz.' }),
-        K('armonicos', 'Armónicos', 0, 100, { src: 'm', fmt: fmt.pct, step: 1, ayuda: 'Hace brillar la nota que cantas y todas sus octavas (como subir 220, 440, 880… a mano en Audition). Solo en las notas agudas; ideal para gritos y notas largas.' }),
-        afinacionKnob()));
+      cabeza(2, 'Elige tu sonido', null, ayudaQ('Elige tu sonido',
+        'Dale a <b>▶</b> y escucha. Mientras suena, prueba <b>estilos</b>: cada uno es una mezcla preparada por Áleran.',
+        'Al grabar, EpicStudio ya ajusta tu voz solo. Si quieres, retócala con las barras: arrástralas a izquierda o derecha. Con doble clic vuelven a su sitio.')),
+      h('div', { class: 'bigplay solo-pc' }, h('button', { 'aria-label': 'Reproducir', onclick: () => togglePlay() }, icon('play')), h('div', { class: 'caps', style: { color: 'var(--text)', fontSize: '13px' } }, 'Escuchar')),
+      h('div', { class: 'field' }, h('div', { class: 'row', style: { alignItems: 'center', gap: '6px' } }, h('label', { style: { margin: 0 } }, 'Estilo'), ayudaQ('Estilo', presetDesc)), presetSel.el),
+      DZ('delante', 'Mi voz más alta', -6, 6, { fmt: (v) => (Math.abs(v) < 0.05 ? 'Normal' : v >= 3 ? 'Bastante más' : v > 0 ? 'Un poco más' : v <= -3 ? 'Bastante menos' : 'Un poco menos'), step: 0.1, ayuda: 'Más a la derecha: tu voz suena más alta que la música.' }),
+      DZ('brillo', 'Brillo', -6, 6, { fmt: (v) => (Math.abs(v) < 0.05 ? 'Normal' : v > 0 ? 'Más brillante' : 'Más oscura'), step: 0.1, ayuda: 'A la derecha, voz más brillante; a la izquierda, más oscura.' }),
+      DZ('reverb', 'Sala', -20, 20, { fmt: (v) => (Math.abs(v) < 0.1 ? 'Normal' : v > 0 ? 'Más sala' : 'Más seca'), step: 0.5, ayuda: 'El eco de sala. A la derecha suena más grande; a la izquierda, más cerca.' }),
+      DZ('eco', 'Eco', -20, 20, { fmt: (v) => (Math.abs(v) < 0.1 ? 'Normal' : v > 0 ? 'Más eco' : 'Menos eco'), step: 0.5, ayuda: 'Las repeticiones de tu voz, a tempo.' }),
+      afinacionDZ(),
+      h('button', { class: 'btn sm', ayuda: 'Vuelve a ajustar la mezcla a tu voz (se hace sola al grabar).', onclick: () => mezclaAuto() }, icon('wand'), 'Ajustar a mi voz otra vez'),
+      siguiente(2, 'Siguiente: guarda tu canción'));
     const c3 = h('div', { class: 'panel stack' },
-      h('div', { class: 'phead' }, h('div', { class: 'stepnum', id: 'st3' }, '3'), h('div', null, h('h2', null, 'Exporta'), h('div', { class: 'sub' }, 'Tu canción terminada, lista para escuchar o subir.'))),
+      cabeza(3, 'Guarda tu canción', null, ayudaQ('Guarda tu canción',
+        'Pulsa <b>Descargar mi canción</b> y tendrás un archivo para escuchar en el móvil o mandar por WhatsApp.',
+        '<b>Volumen final:</b> «Streaming» es lo normal. Si cantas rock o metal, prueba «Fuerte».')),
       h('div', { class: 'field' }, h('label', null, 'Volumen final'), objSelS.el),
-      h('button', { class: 'btn primary lg block', onclick: () => abrirExportar() }, icon('download'), 'Exportar mi canción'),
-      h('div', { class: 'tip' }, 'En la ventana de exportar eliges formato (WAV o MP3) y qué exportar: la mezcla completa, solo tus voces con efectos (principal y coros, sin la base) o tu voz sin tocar.'),
+      h('button', { class: 'btn primary xl block', onclick: () => abrirExportar() }, icon('download'), 'Descargar mi canción'),
       expRes,
-      h('div', { class: 'caps', style: { marginTop: '10px' } }, 'Comparte tu sonido'),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn sm', ayuda: 'Guarda estos ajustes con un nombre: uno nuevo o encima de uno tuyo. También puedes renombrar y borrar los que tienes.', onclick: () => guardarPreset() }, icon('save'), 'Guardar preset'),
-        h('button', { class: 'btn sm', ayuda: 'Copia un enlace con tus ajustes para mandárselo a Áleran o a un compañero.', onclick: () => compartirPreset() }, icon('share'), 'Copiar enlace')));
+      h('button', { class: 'btn sm', ayuda: 'Guarda cómo suena ahora con un nombre, para usarlo en otra canción.', onclick: () => guardarPreset() }, icon('save'), 'Guardar este sonido'));
     simple.append(c1, c2, c3);
   }
 
@@ -946,7 +978,7 @@
     };
     g.fillStyle = 'rgba(255,255,255,0.03)'; g.fillRect(0, 0, w, 16);
     g.fillStyle = '#6e5d58'; g.font = '10px JetBrains Mono, monospace'; g.textBaseline = 'top';
-    if (dur) { const stepS = dur > 240 ? 30 : dur > 90 ? 15 : dur > 30 ? 5 : 1; for (let t = 0; t < dur; t += stepS) { const x = t / dur * w; g.fillRect(x, 0, 1, 5); g.fillText(tiempo(t).replace(/,\d$/, ''), x + 3, 3); } }
+    if (dur) { const stepS = [1, 2, 5, 10, 15, 30, 60, 120].find((z) => z / dur * w >= 46) || 300; /* que los números no se pisen (también en el móvil) */ for (let t = 0; t < dur; t += stepS) { const x = t / dur * w; g.fillRect(x, 0, 1, 5); g.fillText(tiempo(t).replace(/,\d$/, ''), x + 3, 3); } }
     lane(wavePeaks.base, 20, hh * 0.56, 'rgba(126,63,61,0.55)', 'rgba(227,169,156,0.75)');
     lane(wavePeaks.voz, hh * 0.6, hh - 4, 'rgba(159,21,34,0.6)', 'rgba(255,120,130,0.95)');
     g.fillStyle = '#a8968f'; g.font = '600 9.5px Inter, sans-serif';
@@ -1477,7 +1509,7 @@
       bpmIn.value = S.params.bpm;
       refresh(); push();
       autoNotas.innerHTML = '<div class="caps" style="margin:6px 0">Lo que he ajustado</div>' + r.notas.map((n) => '· ' + escapar(n)).join('<br>');
-      if (!silenciosa || S.modo === 'sencillo') toast('Mezcla automática hecha. ' + (S.modo === 'sencillo' ? 'Mira «Lo que he ajustado».' : 'Revisa la EQ, el de-esser y el volumen.'), 'ok');
+      if (!silenciosa || S.modo === 'sencillo') toast('Mezcla automática hecha. ' + (S.modo === 'sencillo' ? 'Tu voz ya está ajustada.' : 'Revisa la EQ, el de-esser y el volumen.'), 'ok');
     } catch (e) { toast(escapar(e.message || String(e)), 'err'); }
     finally { espera(); autoBusy = false; }
   }
@@ -1779,18 +1811,18 @@
       h('h3', null, '2 · Carga y graba'),
       paso('m3', 'Carga la base.', 'Botón <b>Cargar base</b> o arrastra el archivo a la ventana. El tempo (BPM) se detecta solo.'),
       ...(window.QuitaVoz && QuitaVoz.visible ? [paso('m3b', 'Quita la voz de la canción (opcional).', 'Si tu canción lleva voz, pulsa <b>Quitar la voz de la canción</b>: te queda la música como base. Se hace en tu dispositivo y la canción no se sube a ningún sitio. La primera vez descarga hasta 84 MB. También quita los coros. Con el mismo botón puedes <b>volver a la canción original</b> o <b>poner la pista sin voz</b> hasta que cierres o recargues la página.')] : []),
-      paso('m4', 'Graba.', 'Pon el cursor donde quieras empezar y pulsa <b>●</b> (o <b>Mayús + espacio</b>). Graba al momento: antes suenan <b>4 tiempos</b> de la canción para que entres a tiempo (al principio, 4 clics). Para parar: <b>■</b>, <b>●</b> o la barra espaciadora. Si quieres ver tu nivel antes, pulsa el botón del <b>micro</b>, al lado del ●. El micrófono se elige en <b>Audio</b> (el engranaje).', 'en el botón del micro, la barra verde no debe llegar arriba (se pone roja). Si casi no se mueve, sube la ganancia de tu interfaz; si se pone roja, bájala.'),
+      paso('m4', 'Graba.', 'Pon el cursor donde quieras empezar y pulsa <b>●</b> (o <b>Mayús + espacio</b>). Graba al momento: antes suenan <b>4 tiempos</b> de la canción para que entres a tiempo (al principio, 4 clics). Para parar: <b>■</b>, <b>●</b> o la barra espaciadora. Si quieres ver tu nivel antes, pulsa el botón del <b>micro</b>, al lado del ●. El micrófono se elige en <b>Audio</b> (el engranaje). En el móvil, ▶, ■ y ● están siempre en la <b>barra de abajo</b>.', 'en el botón del micro, la barra verde no debe llegar arriba (se pone roja). Si casi no se mueve, sube la ganancia de tu interfaz; si se pone roja, bájala.'),
       paso('m5', 'Haz varias tomas y quédate con la mejor.', 'Cada grabación es una toma nueva. Elige la buena en la lista (la principal). Las demás puedes marcarlas como <b>Coro</b>: suenan con la principal, cada una con su volumen y su lado.'),
       paso('m5b', 'Graba una sola frase sin cambiar el resto.', 'Arrastra en la regla del visor para marcar la frase y pulsa <b>●</b>. Graba solo ese trozo y para sola. Antes suenan 4 tiempos de la canción con tu voz de antes. La frase nueva se guarda aparte: lo que suena no cambia.', 'al terminar se abren las pistas con la frase nueva elegida. Si te gusta, pulsa <b>Al consolidado</b>.'),
       paso('m5c', 'Junta lo mejor en CONSOLIDADO.', 'Botón <b>Editar clips</b>, debajo del visor. <b>Arrastra</b> a CONSOLIDADO lo que te guste o elige el clip y pulsa <b>Al consolidado</b>. Con <b>Marcar trozo</b> eliges solo una parte de una toma. Con <b>Copiar mi voz</b> empiezas con la voz que suena y cambias solo algunas frases. Grabar nunca cambia el CONSOLIDADO. Los bordes de cada clip recortan o recuperan audio, y puedes cortar, mover, duplicar, borrar y cambiar el volumen y los fundidos. Todo se puede <b>deshacer</b> mientras no cierres la página, y tus grabaciones no se tocan. Con <b>Oír</b> eliges qué pista suena. El botón del <b>metrónomo</b> (arriba, junto al bucle, o la tecla M) marca el ritmo de la base al escuchar y al grabar; no se oye en lo que exportas. La regla cuenta <b>compases</b> (salen solos del tempo de la base). El <b>Imán</b> viene apagado: enciéndelo y los clips saltan de tiempo en tiempo sin perder el compás. Atajos: <b>Alt + arrastrar</b> copia, los <b>cuadraditos</b> de arriba del clip hacen la entrada y la salida suaves, <b>Ctrl+C / Ctrl+V</b> copia y pega en el cursor, y <b>Alt + flechas</b> corre el clip un poco (con imán, un tiempo; con Mayúsculas, un compás).', 'se exporta la pista que pone <b>Suena</b>. Si no es el CONSOLIDADO, la ventana de exportar te avisa. En el móvil, toca primero el clip y luego arrástralo.'),
       ...(ESCUCHA_VISIBLE ? [paso('m5d', 'Escúchate en directo (opcional).', 'Botón de los <b>auriculares</b>, arriba. Te oyes con el menor retraso posible mientras escuchas la canción (al grabar se calla), con <b>volumen hasta +30 dB</b> y un limitador, para oírte fuerte sin subir la ganancia del micro. También tienes <b>compresión, reverb, brillo, cuerpo y quitar ruido</b>. No se graban, y la compresión y el limitador no necesitan esperar a lo que viene después. Sube el volumen poco a poco. Siempre con auriculares: con altavoces pita (si lo detecta, se apaga solo).', 'mira el retraso aproximado: hasta 30 ms se canta bien. Con Bluetooth es mucho mayor. Si tu interfaz tiene escucha directa, es mejor usarla.')] : []),
       h('h3', null, '3 · Mezcla'),
       paso('m6', 'Elige estilo y escucha.', 'Al grabar se hace sola la <b>mezcla automática</b> (nivel, barro, resonancias, eses y volumen frente a la base). Cambia de estilo mientras suena. Los estilos de Áleran dejan tu voz <b>metida en la pista</b>, como en un disco, con los efectos floreciendo entre frases; casi todos llevan el <b>vocal rider</b>, que sube solo las frases que cantas más flojas.', 'lee «Lo que he ajustado»: te explica qué ha hecho con tu voz.'),
-      paso('m6b', 'Afina tu voz (opcional).', 'Perilla <b>Afinación</b> en «Ajustes a tu gusto»: 0 % = apagada. Al soltarla, EpicStudio analiza tu toma entera y en un momento suena afinada (no es en directo). Lleva el centro de cada nota a su sitio respetando tu vibrato y tus deslizamientos, y afina respecto a la <b>base</b>. 30–60 % suena natural; 100 % deja las notas clavadas. En el modo avanzado (<b>1 · Voz → Afinador</b>) eliges la velocidad y la escala de la canción.', 'compara con <b>Bypass</b>: la voz debe sonar igual de natural, solo más afinada. Si oyes voz «robótica», baja la Cantidad o la Velocidad. Si la tarjeta dice que tu toma entera estaba más alta o más baja que la base, puede que grabaras con la base en otra afinación.'),
-      paso('m7', 'Retoca a tu gusto.', '<b>Realce</b> (voz de radio: densa y siempre delante), voz delante, brillo, cuerpo, compresión, reverb, eco y <b>anchura</b>. Reverb y eco van en paralelo: tu voz seca no se toca, solo se suma más efecto. Doble clic en una perilla la deja como estaba.', 'si quieres mucho efecto pegado a la voz, en el modo avanzado baja el <b>ducking</b> del delay y de la reverb: el ducking aparta el efecto mientras cantas y lo deja sonar en los huecos.'),
+      paso('m6b', 'Afina tu voz (opcional).', 'Barra <b>Afinación</b> (paso 2 del modo sencillo; en el avanzado, su tarjeta): a la izquierda está apagada. Al soltarla, EpicStudio analiza tu toma entera y en un momento suena afinada. Entre 30 y 60 % suena natural.', 'compara con Bypass (modo avanzado). Si suena robótica, bájala.'),
+      paso('m7', 'Retoca a tu gusto.', 'En el modo sencillo hay cinco barras: <b>Mi voz más alta</b>, <b>Brillo</b>, <b>Reverb</b>, <b>Eco</b> y <b>Afinación</b>. Arrástralas a izquierda o derecha; con doble clic vuelven a «Normal». Lo demás (Realce, compresión, anchura, suavizar, armónicos…) está en el <b>modo avanzado</b>.', 'cada «?» explica qué hace cada cosa.'),
       paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Grabación con móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
       h('h3', null, '4 · Exporta y comparte'),
-      paso('m9', 'Exporta.', 'Botón <b>Exportar</b>: mezcla completa, solo tu voz con efectos o tu voz sin tocar; WAV o MP3; y el volumen final (Streaming −14 LUFS para Spotify/YouTube).', 'al terminar verás el volumen (LUFS) y el pico más alto. Con un «Volumen final» elegido, el pico nunca pasa de −1 dB. Lo que tarda depende del equipo: cierra otros programas y videollamadas. El WAV es más rápido que el MP3.'),
+      paso('m9', 'Guarda tu canción.', 'Paso 3: elige el <b>Volumen final</b> («Streaming» es lo normal) y pulsa <b>Descargar mi canción</b>. En la ventana eliges WAV o MP3 y qué guardar: la canción entera, solo tu voz con efectos o tu voz sin tocar.', 'al terminar verás lo fuerte que ha quedado. El MP3 tarda un poco más que el WAV.'),
       paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar ajustes</b> o <b>Guardar preset</b>: ponle un nombre nuevo o elige uno tuyo para <b>sobrescribirlo</b>. Ahí mismo puedes renombrar y borrar tus presets. Se guardan en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
       h('h3', null, 'Atajos'),
       h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · <b>Mayús</b> + arrastrar una perilla: ajuste fino.' }),
@@ -1835,6 +1867,7 @@
     ...(ESCUCHA_VISIBLE ? [['g36', 'Escucharme', 'Con auriculares de cable, enciende el botón de los auriculares y prueba el Volumen y los efectos. ¿Te oyes fuerte sin subir la ganancia del micro? ¿El retraso te deja cantar a gusto?']] : []),
     ['g38', 'Rejilla e imán', 'Carga una base con batería y abre «Editar clips». ¿Los números de la regla (compases) caen en los golpes fuertes? Enciende el «Imán»: ¿los clips saltan de tiempo en tiempo y siguen a tiempo? Prueba los cuadraditos de arriba (entrada y salida suaves), Alt + arrastrar (copiar) y Ctrl+C / Ctrl+V.'],
     ['g39', 'Metrónomo', 'Pulsa el botón del metrónomo (arriba, junto al bucle) y dale play con una base. ¿Los golpes caen con la batería? ¿El primero de cada compás suena más agudo? Graba con «1 compás» de cuenta: ¿entras a tiempo? Exporta: el metrónomo no debe oírse.'],
+    ['g40', 'Modo sencillo y móvil', 'Pídele a una alumna que no sepa nada que grabe una canción sola, sin ayuda, en el ordenador y en el móvil. ¿Dónde se atasca? ¿Entiende los «?»? En el móvil: ¿la barra de abajo siempre se ve y «Siguiente» la lleva por los tres pasos?'],
     ['g37', 'Exportar y presets', 'Exporta una canción entera en WAV y en MP3: ¿cuánto tarda? Guarda un preset, cámbiale el nombre y sobrescríbelo. ¿Algún error?'],
     ['g31', 'Afinador', 'Con una toma cargada, sube «Afinación» (modo sencillo) al 50 % y suelta: en un momento suena afinada. ¿Suena natural, sin voz robótica? ¿El vibrato sigue igual? Prueba 100 % y compara con Bypass. Exporta y comprueba que la exportación suena afinada.'],
     ['g28', 'Coros', 'Graba dos o más tomas. Deja una como principal y pulsa «Coro» en otra. ¿Suenan juntas? Mueve su Volumen y Panorama mientras suena. En «5 · Mezcla → Coros», ¿Más reverb los mete al fondo? ¿Se exportan?'],
@@ -2074,7 +2107,7 @@
     motor.stop(); motor.seek(0); motor.loop = null; S.loopGuard = null; btnLoop.classList.remove('on');
     motor.base = null; motor.baseNombre = ''; S.baseNombre = ''; S.baseQuitada = null; selBases.set('');
     motor.toma = null; motor.coros = []; S.tomas = []; S.tomaSel = -1; S.cons = nuevoCons(); FU.clear(); editor.reiniciar();
-    S.auto = null; S.autoExtra = null; S.bpmManual = false; for (const k of Object.keys(S.macros)) S.macros[k] = 0;
+    S.auto = null; S.autoExtra = null; S.bpmManual = false; S.vista = undefined; for (const k of Object.keys(S.macros)) S.macros[k] = 0;
     // ajustes limpios: el mismo estilo, sin nada de la voz ni de la canción anterior
     const pr = presetPorId(S.presetId) || PRESETS[0], d = D.defaultParams(); if (pr) S.presetId = pr.id;
     let p = paramsDePreset(pr); delete p._delante; if (pr && pr.origen === 'mio') p = sinPersonales(p);
@@ -2104,11 +2137,17 @@
     st('st1', !!(motor.base || S.tomas.length) && S.tomas.length > 0); st('st2', !!S.auto || S.modificado); st('st3', !!S.exportado);
     pintarTabs();
   }
+  // en el móvil, el modo sencillo enseña un paso cada vez (cabe en una pantalla); en el ordenador, los tres
+  function irPaso(i) { S.vista = Math.max(0, Math.min(2, i)); pintarTabs(); if (window.innerWidth <= 720) window.scrollTo({ top: 0 }); }
+  const siguiente = (i, txt) => h('button', { class: 'btn block solo-movil sigpaso', onclick: () => irPaso(i) }, txt, ' →');
   function pintarTabs() {
     tabsS.innerHTML = '';
     if (S.modo === 'sencillo') {
       const ok = [S.tomas.length > 0, !!S.auto || S.modificado, !!S.exportado];
-      ['Graba tu voz', 'Escucha y elige estilo', 'Exporta'].forEach((t, i) => tabsS.appendChild(h('button', { class: 'tab' + (ok[i] ? ' done' : '') + (!ok[i] && (i === 0 || ok[i - 1]) ? ' on' : ''), onclick: () => { const c = simple.children[i]; if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, h('span', { class: 'n' }, ok[i] ? '✓' : String(i + 1)), t)));
+      if (S.vista === undefined) { const k = ok.findIndex((x) => !x); S.vista = k < 0 ? 2 : k; }
+      [...simple.children].forEach((c, i) => c.classList.toggle('vista', i === S.vista));
+      const corto = ['Grabar', 'Sonido', 'Guardar'];
+      ['Graba tu voz', 'Elige tu sonido', 'Guarda tu canción'].forEach((t, i) => tabsS.appendChild(h('button', { class: 'tab' + (ok[i] ? ' done' : '') + (i === S.vista ? ' on vista' : ''), onclick: () => { irPaso(i); const c = simple.children[i]; if (c && window.innerWidth > 720) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, h('span', { class: 'n' }, ok[i] ? '✓' : String(i + 1)), h('span', { class: 'tl' }, t), h('span', { class: 'tc' }, corto[i]))));
       btnModo.replaceChildren(icon('sliders'), h('span', { class: 'lbltxt' }, 'Modo avanzado')); btnModo.dataset.ayuda = 'Todos los parámetros de estudio, módulo a módulo.';
     } else {
       tabsS.appendChild(h('button', { class: 'tab on' }, h('span', { class: 'n' }, 'E'), 'Cadena de voz'));
@@ -2116,24 +2155,33 @@
       btnModo.replaceChildren(icon('check'), h('span', { class: 'lbltxt' }, 'Modo sencillo')); btnModo.dataset.ayuda = 'Volver a los tres pasos sencillos.';
     }
   }
+  // los «ajustes a tu gusto» sin barra en el sencillo (Realce, Cuerpo, Compresión…) pasan a la mezcla: lo que suena es lo que se ve
+  const VISIBLES = ['delante', 'brillo', 'reverb', 'eco'];
+  function plegarOcultas() {
+    const m = S.macros, ocultas = Object.keys(m).filter((k) => !VISIBLES.includes(k) && Math.abs(m[k]) > 0.01); if (!ocultas.length) return;
+    const guard = {}; for (const k of VISIBLES) { guard[k] = m[k]; m[k] = 0; }
+    S.params = efectivos(); for (const k of Object.keys(m)) m[k] = 0; Object.assign(m, guard);
+  }
   function cambiarModo(m) {
     if (m === 'avanzado' && S.modo === 'sencillo') {
       const tocado = Object.values(S.macros).some((v) => Math.abs(v) > 0.01);
-      if (tocado) { S.params = efectivos(); S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 }; toast('Tus «ajustes a tu gusto» se han pasado a los controles avanzados.', 'info'); }
+      if (tocado) { S.params = efectivos(); S.macros = { delante: 0, brillo: 0, cuerpo: 0, compresion: 0, reverb: 0, eco: 0, ancho: 0, realce: 0, suavizar: 0, armonicos: 0, pausas: 0 }; toast('Lo que moviste en las barras ya está en los controles del modo avanzado.', 'info'); }
     }
     if (m === 'sencillo') S.params.bypass = false;
-    S.modo = m;
+    S.modo = m; document.body.classList.toggle('sencillo', m === 'sencillo'); if (m === 'sencillo') { editor.sencillo(); plegarOcultas(); }
     content.replaceChildren(visorBox, editor.el, m === 'sencillo' ? simple : adv);
     refresh(); push(); pintarTomas(); calcPicos(); guardarEstado(); pintarQuitaVoz();
     window.scrollTo({ top: 0 });
   }
 
+  // Ctrl + rueda (o el pellizco del panel táctil) no amplía la página: EpicStudio tiene su propio «Tamaño». En las pistas, amplía las pistas.
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });
   // ───────────────────────── teclado ─────────────────────────
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return; // ya lo ha usado una perilla u otro control
     if (document.querySelector('.modal')) return;
     if (e.target.closest && e.target.closest('input, textarea, select, .modal')) return;
-    if (e.target.closest && e.target.closest('[role="switch"], button') && (e.code === 'Space' || e.key === 'Enter') && !e.shiftKey && !e.target.closest('.transport, .edtrans')) return; // el interruptor o botón usa su propia tecla (en el transporte, la barra espaciadora es play)
+    if (e.target.closest && e.target.closest('[role="switch"], button') && (e.code === 'Space' || e.key === 'Enter') && !e.shiftKey && !e.target.closest('.transport, .edtrans, .dock')) return; // el interruptor o botón usa su propia tecla (en el transporte, la barra espaciadora es play)
     if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) rehacer(); else deshacer(); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); rehacer(); return; }
     if (editor.tecla(e)) { e.preventDefault(); return; }
