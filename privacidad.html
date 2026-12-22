@@ -19,6 +19,7 @@
   a { color:var(--acento); }
   table { width:100%; border-collapse:collapse; margin:10px 0; font-size:.92rem; }
   th, td { text-align:left; padding:9px 10px; border:1px solid var(--line); vertical-align:top; }
+  @media (max-width:600px) { table { display:block; overflow-x:auto; font-size:.85rem; } th, td { padding:7px 8px; overflow-wrap:anywhere; min-width:86px; } }
   th { background:var(--panel); color:var(--txt); }
   td { color:var(--dim); }
   .estado { padding:12px 14px; border:1px solid var(--line); background:var(--panel); border-radius:10px; margin:14px 0; }
