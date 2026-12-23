@@ -77,6 +77,30 @@
     ".aviso-cookies button[data-e=granted]{background:#93172c}.aviso-cookies button:focus-visible{outline:2px solid #e2597a;outline-offset:2px}";
   document.head.appendChild(css);
 
+  /* Recorrido web → reserva: cuenta los clics que importan. Solo con consentimiento, y sin nombres, textos ni teléfonos. */
+  function medir(nombre, datos) {
+    if (leer() !== "granted" || !window.gtag) return;
+    datos = datos || {};
+    datos.pagina = location.pathname;
+    datos.transport_type = "beacon";
+    window.gtag("event", nombre, datos);
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[href]");
+    if (!a) return;
+    var u;
+    try { u = new URL(a.href, location.href); } catch (err) { return; }
+    var s = a.closest("section[id],header,footer,main");
+    var zona = s ? (s.id || s.tagName.toLowerCase()) : "";
+    if (u.hostname === "agenda.aleranvocals.es") medir("clic_reservar", { plan: u.searchParams.get("plan") || "sin_plan", zona: zona });
+    else if (u.hostname === "wa.me") medir("clic_whatsapp", { zona: zona });
+    else if (u.hostname === location.hostname && u.pathname.indexOf("/herramientas/") === 0) medir("clic_herramienta", { herramienta: u.pathname.slice(14), zona: zona });
+    else if (u.hostname === location.hostname && u.pathname === "/quiz.html" && location.pathname !== "/quiz.html") medir("clic_test_plan", { zona: zona });
+  }, true);
+  document.addEventListener("submit", function (ev) {
+    if (ev.target.closest && ev.target.closest("#contacto")) medir("envio_formulario");
+  }, true);
+
   window.AleranConsent = { estado: leer, elegir: elegir, preguntar: function () { mostrarBanner(); } };
 
   var e = leer();
