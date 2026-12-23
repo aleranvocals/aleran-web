@@ -317,6 +317,8 @@ option, optgroup { background: #241b1b; color: var(--text); }
 .item .meta { font-size: 11px; color: var(--faint); font-family: var(--mono); }
 
 /* ── manual y guía ── */
+.enlaces { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+.enlaces a { text-decoration: none; }
 .manual h3 { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; margin: 20px 0 8px; color: var(--copperHi); }
 .manual p, .manual li { color: #e6dad5; line-height: 1.6; font-size: 13px; }
 .manual .paso { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #1c1414; border: 1px solid var(--stroke); margin-bottom: 8px; }

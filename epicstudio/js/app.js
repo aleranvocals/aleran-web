@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const D = window.VoxDSP, { h, icon, fmt, num, tiempo, Knob, Bar, Seg, Switch, Select, toast, modal, ask } = window.UI;
-  const VERSION = '1.1';
+  const VERSION = ((document.querySelector('script[src*="js/app.js?v="]') || { src: '' }).src.match(/v=([\d.]+)/) || [])[1] || '1';   // la de index.html, que sube sola al publicar
   const motor = new window.Motor();
   const DEF = D.defaultParams();
 
@@ -1834,7 +1834,7 @@
     const guia = construirGuia();
     const tabs = Seg({ options: [{ v: 'man', label: 'Manual' }, { v: 'guia', label: 'Guía de prueba (Áleran)' }], value: tab || 'man', onChange: (v) => { man.classList.toggle('hidden', v !== 'man'); guia.classList.toggle('hidden', v !== 'guia'); } });
     man.classList.toggle('hidden', (tab || 'man') !== 'man'); guia.classList.toggle('hidden', (tab || 'man') !== 'guia');
-    modal({ title: 'Manual', sub: 'EpicStudio Lite paso a paso', icon: 'book', wide: true, body: h('div', null, h('div', { style: { marginBottom: '12px' } }, tabs.el), man, guia) });
+    modal({ title: 'Manual', sub: 'EpicStudio Lite paso a paso', icon: 'book', wide: true, body: h('div', null, h('div', { style: { marginBottom: '12px' } }, tabs.el), man, guia, enlacesWeb()) });
   }
   const FICHAS = [
     ['g1', 'Abre en Chrome/Edge y carga una base', 'Arrastra un MP3 a la ventana. Debe aparecer en el visor y detectarse el BPM.'],
@@ -1893,10 +1893,15 @@
     wrap.appendChild(h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => { const out = FICHAS.map(([id, q]) => Object.assign({ id, prueba: q }, lsGet(LS_GUIA, {})[id] || {})); Exportar.descargar(new Blob([JSON.stringify({ app: 'EpicStudio Lite ' + VERSION, fecha: new Date().toISOString(), navegador: navigator.userAgent, fichas: out }, null, 2)], { type: 'application/json' }), 'Guia de prueba EpicStudio Lite.json'); } }, icon('download'), 'Descargar resultados')));
     return wrap;
   }
+  /** enlaces a la web de Áleran, en otra pestaña: aquí se perdería de vista la canción */
+  function enlacesWeb() {
+    const e = (url, t) => h('a', { class: 'btn sm ghost', href: 'https://www.aleranvocals.es/' + url, target: '_blank', rel: 'noopener' }, t);
+    return h('div', { class: 'enlaces' }, e('herramientas/', 'Más herramientas'), e('privacidad.html', 'Privacidad'));
+  }
   function acercaDe() {
     const copias = listaCopias();
     modal({ title: 'EpicStudio Lite', sub: 'Versión ' + VERSION + ' · Áleran Vocals', body: h('div', { class: 'stack' },
-      h('img', { src: 'assets/aleran_logo.png', alt: 'Áleran Vocals', style: { width: '220px', alignSelf: 'center' } }), copias,
+      h('img', { src: 'assets/aleran_logo.png', alt: 'Áleran Vocals', style: { width: '220px', alignSelf: 'center' } }), copias, enlacesWeb(),
       h('p', { class: 'dim' }, 'La versión web de EpicStudio para los alumnos de Áleran. Todo el procesado (compresores, ecualizador, de-esser, saturación, reverb, delay, limitador y medidor de sonoridad) está escrito desde cero y funciona dentro de tu navegador: tu voz no sale de tu ordenador.'),
       h('p', { class: 'faint', style: { fontSize: '12px' } }, 'Uso exclusivo para alumnos de Áleran Vocals. Codificador MP3: LAME (lamejs, LGPL). Tipografías Inter, Cinzel y JetBrains Mono (OFL).' + (window.QuitaVoz && QuitaVoz.visible ? ' Quitar la voz: Demucs, modelo htdemucs_6s, de Alexandre Défossez, Simon Rouard y colaboradores (Meta AI): «Hybrid Transformers for Music Source Separation» (ICASSP 2023) y «Hybrid Spectrogram and Waveform Source Separation» (ISMIR 2021). Código de Demucs: MIT. Versión para navegador: AudioWeb. Motor: ONNX Runtime Web, de Microsoft (MIT).' : ''))) });
   }
