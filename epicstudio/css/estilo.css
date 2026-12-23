@@ -575,3 +575,21 @@ details.notasauto .report:empty::after { content: 'Graba o carga tu voz y aquí 
   .dock .tbtn { width: 42px; } .dock .tbtn.play { width: 48px; }
 }
 @media (max-width: 440px) { body.condock #toasts { bottom: calc(108px + env(safe-area-inset-bottom)) !important; } }
+
+/* 22/12: en el móvil toda la barra de arriba cabe en una fila (EXPORTAR se caía sola a una segunda) */
+@media (max-width: 480px) {
+  .topbar { flex-wrap: nowrap; gap: 4px; padding: 8px 6px; }
+  .topbar > .btn { flex: 1 1 0; min-width: 0; max-width: 48px; height: 40px; padding: 0; justify-content: center; }
+  .topbar > .btn.primary { flex-grow: 1.5; max-width: 72px; }
+  .topbar .emblem { display: none; }
+  .topbar .bpmbox { position: relative; }
+  .topbar .bpmbox .caps { position: absolute; top: 3px; left: 0; right: 0; text-align: center; font-size: 8px; letter-spacing: 0.08em; pointer-events: none; }
+  .topbar .bpmbox input { width: 48px; height: 40px; padding: 11px 0 0; }
+}
+
+/* revisión de la canción al descargarla */
+.revision { display: grid; gap: 7px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--stroke); font-size: 13px; line-height: 1.45; }
+.revision > div:not(.caps) { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
+.revision b { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; }
+.revision .bien b { color: var(--teal); background: rgba(63,182,120,0.16); } .revision .ojo b { color: var(--amber); background: rgba(230,170,60,0.16); }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

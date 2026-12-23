@@ -146,7 +146,7 @@
     return asegurarAfinado(); // los ajustes pueden haber cambiado mientras tanto
   }
   // antes de exportar o de la mezcla automática: la toma afinada tiene que estar lista
-  async function afinadoListo() { if (!S.params.afinador.on || !motor.toma) return; try { await asegurarAfinado(); } catch (e) { toast('No se pudo afinar la toma (' + e.message + '). Se usa sin afinar.', 'warn'); } }
+  async function afinadoListo() { if (!S.params.afinador.on || !motor.toma) return; try { await asegurarAfinado(); } catch (e) { toast('No se pudo afinar la toma (' + escapar(e.message) + '). Se usa sin afinar.', 'warn'); } }
   function pintarAfInfo(txt) {
     const el = document.getElementById('afInfo'); if (!el) return;
     if (txt) { el.textContent = txt; return; }
@@ -1432,11 +1432,11 @@
     let pk2 = 0; const d = res.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk2) pk2 = a; }
     const t = st.comoCoro ? nuevoCoro(res.buffer, res.inicio, st.hasta) : nuevaToma(res.buffer, res.inicio, '', st.aparte, st.hasta), aparte = !st.comoCoro && S.tomas[S.tomaSel] !== t;
     motor.pos = res.inicio;
-    if (pk2 < 0.003) toast('<b>' + t.nombre + '</b> está casi en silencio. ¿Está bien elegido el micrófono?', 'warn', 8000);
-    else if (pk2 > 0.99) toast('<b>' + t.nombre + '</b> guardada, pero <b>ha saturado</b> (rojo). Baja la ganancia del micro o aléjate un poco y repite.', 'warn', 9000);
-    else if (!aparte) toast('<b>' + t.nombre + '</b> guardada (' + tiempo(res.buffer.duration).replace(/,\d$/, '') + '). Dale ▶ para escucharla mezclada.', 'ok');
-    if (st.comoCoro) toast('<b>' + t.nombre + '</b> se ha quedado como <b>coro</b>. Ajusta su volumen y su lado en la lista de tomas.', 'info', 6000);
-    else if (aparte) { abrirEditor(true); editor.elegirTodo(t); toast('<b>' + t.nombre + '</b> guardada aparte: lo que suena no ha cambiado. Pulsa «Oír» para escucharla, o «Al consolidado» para usarla.', 'ok', 7000); }
+    if (pk2 < 0.003) toast('<b>' + escapar(t.nombre) + '</b> está casi en silencio. ¿Está bien elegido el micrófono?', 'warn', 8000);
+    else if (pk2 > 0.99) toast('<b>' + escapar(t.nombre) + '</b> guardada, pero <b>ha saturado</b> (rojo). Baja la ganancia del micro o aléjate un poco y repite.', 'warn', 9000);
+    else if (!aparte) toast('<b>' + escapar(t.nombre) + '</b> guardada (' + tiempo(res.buffer.duration).replace(/,\d$/, '') + '). Dale ▶ para escucharla mezclada.', 'ok');
+    if (st.comoCoro) toast('<b>' + escapar(t.nombre) + '</b> se ha quedado como <b>coro</b>. Ajusta su volumen y su lado en la lista de tomas.', 'info', 6000);
+    else if (aparte) { abrirEditor(true); editor.elegirTodo(t); toast('<b>' + escapar(t.nombre) + '</b> guardada aparte: lo que suena no ha cambiado. Pulsa «Oír» para escucharla, o «Al consolidado» para usarla.', 'ok', 7000); }
     else if (S.modo === 'sencillo' || !S.auto) mezclaAuto(true);
     else toast('Tus ajustes del modo avanzado se mantienen. Si quieres que vuelva a analizar tu voz, pulsa «Mezcla auto».', 'info', 6000);
   }
@@ -1753,9 +1753,11 @@
     if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
     const sufijo = o.que === 'voz' ? ' (voz)' : o.que === 'seca' ? ' (voz sin efectos)' : '';
     Exportar.descargar(blob, o.nombre + sufijo + '.' + ext);
+    const repaso = Exportar.revisar(chans, sr, a, { que: o.que, objetivo: o.que === 'mezcla' ? o.objetivo : null, sinVoz: o.que === 'mezcla' && !motor.toma });
     const mb = (blob.size / 1048576).toFixed(1).replace('.', ',');
-    const html = `<div class="caps" style="margin:8px 0 4px">Resultado</div>Volumen (sonoridad) <b>${isFinite(a.integrado) ? num(a.integrado) : '—'} LUFS</b> · pico más alto <b>${num(a.truePeak)} dB</b> · diferencia entre partes suaves y fuertes <b>${num(a.lra)} dB</b><br>${tiempo(chans[0].length / sr).replace(/,\d$/, '')} · ${mb} MB · ${ext.toUpperCase()}${info ? '<br>' + info : ''}`;
-    return { html, analisis: a };
+    const html = `<div class="caps" style="margin:8px 0 4px">Resultado</div>Volumen (sonoridad) <b>${isFinite(a.integrado) ? num(a.integrado) : '—'} LUFS</b> · pico más alto <b>${num(a.truePeak)} dB</b> · diferencia entre partes suaves y fuertes <b>${num(a.lra)} dB</b><br>${tiempo(chans[0].length / sr).replace(/,\d$/, '')} · ${mb} MB · ${ext.toUpperCase()}${info ? '<br>' + info : ''}` +
+      '<div class="revision"><div class="caps">' + (o.que === 'mezcla' ? 'Revisión de tu canción' : 'Revisión de tu voz') + '</div>' + repaso.map((x) => '<div class="' + (x.ok ? 'bien' : 'ojo') + '"><b aria-hidden="true">' + (x.ok ? '✓' : '!') + '</b><span>' + (x.ok ? '' : '<span class="solo-lector">Atención: </span>') + escapar(x.texto) + '</span></div>').join('') + '</div>';
+    return { html, analisis: a, repaso };
   }
 
   // ───────────────────────── ajustes de audio ─────────────────────────
@@ -1822,7 +1824,7 @@
       paso('m7', 'Retoca a tu gusto.', 'En el modo sencillo hay cinco barras: <b>Mi voz más alta</b>, <b>Brillo</b>, <b>Reverb</b>, <b>Eco</b> y <b>Afinación</b>. Arrástralas a izquierda o derecha; con doble clic vuelven a «Normal». Lo demás (Realce, compresión, anchura, suavizar, armónicos…) está en el <b>modo avanzado</b>.', 'cada «?» explica qué hace cada cosa.'),
       paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Grabación con móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
       h('h3', null, '4 · Exporta y comparte'),
-      paso('m9', 'Guarda tu canción.', 'Paso 3: elige el <b>Volumen final</b> («Streaming» es lo normal) y pulsa <b>Descargar mi canción</b>. En la ventana eliges WAV o MP3 y qué guardar: la canción entera, solo tu voz con efectos o tu voz sin tocar.', 'al terminar verás lo fuerte que ha quedado. El MP3 tarda un poco más que el WAV.'),
+      paso('m9', 'Guarda tu canción.', 'Paso 3: elige el <b>Volumen final</b> («Streaming» es lo normal) y pulsa <b>Descargar mi canción</b>. En la ventana eliges WAV o MP3 y qué guardar: la canción entera, solo tu voz con efectos o tu voz sin tocar.', 'al terminar sale la «Revisión de tu canción», que te dice si algo falla. El MP3 tarda un poco más que el WAV.'),
       paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar ajustes</b> o <b>Guardar preset</b>: ponle un nombre nuevo o elige uno tuyo para <b>sobrescribirlo</b>. Ahí mismo puedes renombrar y borrar tus presets. Se guardan en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
       h('h3', null, 'Atajos'),
       h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · <b>Mayús</b> + arrastrar una perilla: ajuste fino.' }),
@@ -1874,6 +1876,7 @@
     ['g29', 'Pista (base)', 'En «5 · Mezcla → Pista», enciéndela y baja los Medios o los Graves. ¿La base cambia y tu voz se entiende mejor? ¿Se exporta así?'],
     ...(window.QuitaVoz && QuitaVoz.visible ? [['g32', 'Quitar la voz', 'Carga una canción con voz y pulsa «Quitar la voz de la canción». ¿La música queda limpia? ¿Se oyen restos de voz? ¿Puedes volver a la canción original?']] : []),
     ['g30', 'Tamaño y pantallas', 'Prueba «Tamaño» (abajo a la derecha) y abre la app en otra pantalla y en el móvil. ¿Todo cabe sin barras raras?'],
+    ['g41', 'Revisión de tu canción', 'Descarga una canción y lee la «Revisión de tu canción» que sale debajo. ¿Se entiende sin saber de mezcla? ¿Acierta?'],
     ['g16', 'Tu oído', 'Compara una mezcla de EpicStudio Lite con la del programa de escritorio con la misma toma.'],
   ];
   function construirGuia() {
@@ -2148,11 +2151,11 @@
       [...simple.children].forEach((c, i) => c.classList.toggle('vista', i === S.vista));
       const corto = ['Grabar', 'Sonido', 'Guardar'];
       ['Graba tu voz', 'Elige tu sonido', 'Guarda tu canción'].forEach((t, i) => tabsS.appendChild(h('button', { class: 'tab' + (ok[i] ? ' done' : '') + (i === S.vista ? ' on vista' : ''), onclick: () => { irPaso(i); const c = simple.children[i]; if (c && window.innerWidth > 720) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, h('span', { class: 'n' }, ok[i] ? '✓' : String(i + 1)), h('span', { class: 'tl' }, t), h('span', { class: 'tc' }, corto[i]))));
-      btnModo.replaceChildren(icon('sliders'), h('span', { class: 'lbltxt' }, 'Modo avanzado')); btnModo.dataset.ayuda = 'Todos los parámetros de estudio, módulo a módulo.';
+      btnModo.replaceChildren(icon('sliders'), h('span', { class: 'lbltxt' }, 'Modo avanzado')); btnModo.setAttribute('aria-label', 'Modo avanzado'); btnModo.dataset.ayuda = 'Todos los parámetros de estudio, módulo a módulo.';
     } else {
       tabsS.appendChild(h('button', { class: 'tab on' }, h('span', { class: 'n' }, 'E'), 'Cadena de voz'));
       tabsS.appendChild(h('button', { class: 'tab', onclick: () => document.getElementById('card-tomas').scrollIntoView({ behavior: 'smooth', block: 'center' }) }, h('span', { class: 'n' }, String(S.tomas.length)), 'Tomas'));
-      btnModo.replaceChildren(icon('check'), h('span', { class: 'lbltxt' }, 'Modo sencillo')); btnModo.dataset.ayuda = 'Volver a los tres pasos sencillos.';
+      btnModo.replaceChildren(icon('check'), h('span', { class: 'lbltxt' }, 'Modo sencillo')); btnModo.setAttribute('aria-label', 'Modo sencillo'); btnModo.dataset.ayuda = 'Volver a los tres pasos sencillos.';
     }
   }
   // los «ajustes a tu gusto» sin barra en el sencillo (Realce, Cuerpo, Compresión…) pasan a la mezcla: lo que suena es lo que se ve

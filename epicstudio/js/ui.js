@@ -18,6 +18,11 @@
       if (c === undefined || c === null || c === false) continue;
       el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
     }
+    // un botón de solo icono (en el móvil se esconde su texto) también tiene que decir qué es a un lector de pantalla
+    if (tag === 'button' && !el.hasAttribute('aria-label')) {
+      const l = el.querySelector('.lbltxt');
+      if (l) el.setAttribute('aria-label', l.textContent); else if (!el.textContent.trim() && el.dataset.ayuda) el.setAttribute('aria-label', el.dataset.ayuda.split(/[.:(]/)[0].trim());
+    }
     return el;
   }
 
@@ -226,6 +231,8 @@
     let box = document.getElementById('toasts');
     if (!box) { box = h('div', { id: 'toasts', 'aria-live': 'polite' }); document.body.appendChild(box); }
     const t = h('div', { class: 'toast ' + (kind || '') }); t.innerHTML = msg;
+    // en el móvil un aviso normal quita al anterior (los importantes se quedan): dos juntos tapaban los controles
+    if (window.matchMedia('(max-width: 720px)').matches) box.querySelectorAll('.toast:not(.err):not(.warn)').forEach((x) => x.remove());
     box.appendChild(t);
     setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 320); }, ms || (kind === 'err' ? 7000 : 4200));
   }
@@ -235,7 +242,11 @@
     const prev = document.activeElement;
     const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); if (prev && prev.focus) prev.focus({ preventScroll: true }); if (o.onClose) o.onClose(); };
     const intentar = () => { if (!o.puedeCerrar || o.puedeCerrar()) close(); }; // X, Escape o tocar fuera; m.close() cierra siempre
-    const onKey = (e) => { const all = document.querySelectorAll('.modal'); if (all[all.length - 1] !== wrap) return; if (e.key === 'Escape' && o.dismiss !== false) intentar(); };
+    const onKey = (e) => { const all = document.querySelectorAll('.modal'); if (all[all.length - 1] !== wrap) return; if (e.key === 'Escape' && o.dismiss !== false) intentar();
+      if (e.key !== 'Tab') return; // el tabulador da vueltas dentro de la ventana, no se escapa a lo de detrás
+      const f = [...dlg.querySelectorAll('button,select,input,textarea,a[href],[tabindex="0"]')].filter((b) => !b.disabled && b.offsetParent); if (!f.length) return;
+      const a = f[0], z = f[f.length - 1], ac = document.activeElement;
+      if (!dlg.contains(ac)) { e.preventDefault(); a.focus(); } else if (e.shiftKey && ac === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && ac === z) { e.preventDefault(); a.focus(); } };
     const x = h('button', { class: 'btn iconbtn ghost', 'aria-label': 'Cerrar', onclick: intentar }, icon('x'));
     const dlg = h('div', { class: 'dialog' + (o.wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title },
       h('div', { class: 'dhead' }, o.icon ? h('div', { class: 'stepnum', style: { width: '40px', height: '40px' } }, icon(o.icon)) : null,

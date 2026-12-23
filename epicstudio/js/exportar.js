@@ -81,5 +81,27 @@
   }
   const limpiarNombre = (s) => String(s || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 60);
 
-  window.Exportar = { wav, mp3, descargar, limpiarNombre };
+  // Revisión de la canción terminada, en lenguaje llano. a = { integrado, truePeak }; → [{ ok, texto }]
+  function revisar(chans, sr, a, o) {
+    const L = chans[0], R = chans[1] || L, n = L.length, r = [], num = (v) => v.toFixed(1).replace('.', ',').replace('-', '−');
+    let ee = 0, mm = 0, ini = -1, fin = -1;
+    for (let i = 0; i < n; i++) { const x = L[i], y = R[i], m = 0.5 * (x + y); ee += 0.5 * (x * x + y * y); mm += m * m; if (Math.abs(x) > 0.001 || Math.abs(y) > 0.001) { if (ini < 0) ini = i; fin = i; } }
+    if (ini < 0) return [{ ok: false, texto: 'El archivo está en silencio. Comprueba que tus pistas suenan antes de descargar.' }];
+    r.push(a.truePeak <= -0.5 ? { ok: true, texto: 'No satura: hay margen para Spotify, YouTube y el MP3.' } : { ok: false, texto: o.que === 'seca' ? 'Tu voz se grabó muy alta. La próxima vez baja un poco la ganancia del micro.' : o.que === 'voz' ? 'Tu voz sale muy alta y puede sonar rota. Baja un poco su volumen.' : 'Va muy al límite y puede sonar roto al subirla. Elige un «Volumen final».' });
+    if (o.objetivo !== null && o.objetivo !== undefined && isFinite(a.integrado)) {
+      const d = a.integrado - o.objetivo;
+      r.push(Math.abs(d) <= 1 ? { ok: true, texto: 'El volumen es el que has elegido.' } : { ok: false, texto: 'Ha quedado ' + num(Math.abs(d)) + ' dB más ' + (d < 0 ? 'baja' : 'alta') + ' que el volumen elegido.' });
+    }
+    if (o.que !== 'seca') {
+      const mono = 10 * Math.log10((mm + 1e-20) / (ee + 1e-20));
+      r.push(mono > -4.5 ? { ok: true, texto: 'Suena bien también en un altavoz de móvil.' } : { ok: false, texto: 'En un altavoz de móvil (un solo canal) ' + (mono < -20 ? 'casi no se oirá' : 'perderá fuerza (' + num(mono) + ' dB)') + '. Baja «Ancho» o el doblador.' });
+    }
+    if (o.que !== 'mezcla') return r; // la voz suelta lleva el silencio de su sitio en la canción: es lo correcto
+    if (ini / sr > 5) r.push({ ok: false, texto: 'Empieza con ' + Math.round(ini / sr) + ' segundos de silencio.' });
+    if ((n - fin) / sr > 10) r.push({ ok: false, texto: 'Termina con ' + Math.round((n - fin) / sr) + ' segundos de silencio.' });
+    if (o.sinVoz) r.push({ ok: false, texto: 'Esta mezcla no lleva tu voz principal.' });
+    return r;
+  }
+
+  window.Exportar = { wav, mp3, descargar, limpiarNombre, revisar };
 })();
