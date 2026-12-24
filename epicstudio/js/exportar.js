@@ -4,7 +4,10 @@
   // carpeta raíz de la app (este archivo está en js/), para encontrar vendor/ desde cualquier página
   const RAIZ = document.currentScript ? new URL('..', document.currentScript.src).href : new URL('.', document.baseURI).href;
 
-  function wav(chans, sr, bits) {
+  function wav(chans, sr, bits) { const w = prepararWav(chans, sr, bits); w.escribir(0, w.n); return w.blob(); }
+  // igual, pero por trozos: una canción entera paraba la página casi 2 s en un ordenador lento
+  async function wavPorTrozos(chans, sr, bits) { const w = prepararWav(chans, sr, bits), respiro = window.Analisis.respirador(); for (let i = 0; i < w.n; i += 65536) { w.escribir(i, Math.min(w.n, i + 65536)); await respiro(); } return w.blob(); }
+  function prepararWav(chans, sr, bits) {
     const nCh = chans.length, n = chans[0].length, bps = bits / 8;
     const dataLen = n * nCh * bps, buf = new ArrayBuffer(44 + dataLen), v = new DataView(buf);
     const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -12,9 +15,8 @@
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nCh, true); v.setUint32(24, sr, true);
     v.setUint32(28, sr * nCh * bps, true); v.setUint16(32, nCh * bps, true); v.setUint16(34, bits, true);
     str(36, 'data'); v.setUint32(40, dataLen, true);
-    let o = 44;
     const full = bits === 16 ? 32767 : 8388607;
-    for (let i = 0; i < n; i++) {
+    const escribir = (i0, i1) => { let o = 44 + i0 * nCh * bps; for (let i = i0; i < i1; i++) {
       for (let c = 0; c < nCh; c++) {
         let s = chans[c][i];
         // dither triangular (TPDF) de 1 LSB al reducir a 16 bits
@@ -24,8 +26,8 @@
         if (bits === 16) { v.setInt16(o, q, true); o += 2; }
         else { v.setUint8(o, q & 255); v.setUint8(o + 1, (q >> 8) & 255); v.setUint8(o + 2, (q >> 16) & 255); o += 3; }
       }
-    }
-    return new Blob([buf], { type: 'audio/wav' });
+    } };
+    return { n, escribir, blob: () => new Blob([buf], { type: 'audio/wav' }) };
   }
 
   // MP3: en un Worker para no congelar la página; si el Worker no se puede crear (archivo local), en la página.
@@ -103,5 +105,5 @@
     return r;
   }
 
-  window.Exportar = { wav, mp3, descargar, limpiarNombre, revisar };
+  window.Exportar = { wav, wavPorTrozos, mp3, descargar, limpiarNombre, revisar };
 })();

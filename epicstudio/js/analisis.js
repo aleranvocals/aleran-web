@@ -164,13 +164,27 @@
     return { params, info: { movil, corte: Math.round(corte), ruidoRel: Math.round(ruidoRel), texto }, curvaEn };
   }
 
+  // Deja respirar a la página entre trozos de cálculo: sin esto, en un ordenador lento se quedaba parada varios segundos tras cada toma (24/12).
+  // MessageChannel y no setTimeout: con la pestaña de fondo, los temporizadores van a uno por segundo.
+  function respirador() {
+    let t = Date.now(); const ceder = typeof document === 'undefined' ? () => Promise.resolve() : () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+    return async () => { if (Date.now() - t > 25) { await ceder(); t = Date.now(); } };
+  }
+
+  // LUFS integrados, lo mismo que D.analyzeLoudness pero por trozos y sin los picos (aquí no hacen falta y son lo más lento)
+  async function sonoridad([L, R], sr, respiro) {
+    const lm = new D.LufsMeter(sr, 2);
+    for (let i = 0; i < L.length;) { const z = Math.min(L.length, i + 32768); for (; i < z; i++) lm.push(L[i], R[i]); await respiro(); }
+    return lm.integrated();
+  }
+
   async function autoMezcla(motor, params) {
-    const notas = [], extra = {};
+    const respiro = respirador(), notas = [], extra = {};
     const p = JSON.parse(JSON.stringify(params));
     const t = motor.toma; if (!t) throw new Error('Primero graba o carga tu voz.');
     const sr = t.buffer.sampleRate, x = t.buffer.getChannelData(0);
     const N = 2048, hop = 1024, frames = [];
-    for (let i = 0; i + N < x.length; i += hop) { let e = 0; for (let k = 0; k < N; k++) e += x[i + k] * x[i + k]; frames.push({ i, db: 10 * Math.log10(e / N + 1e-12) + 3.01 }); }
+    for (let i = 0; i + N < x.length; i += hop) { if (frames.length % 200 === 0) await respiro(); let e = 0; for (let k = 0; k < N; k++) e += x[i + k] * x[i + k]; frames.push({ i, db: 10 * Math.log10(e / N + 1e-12) + 3.01 }); }
     if (frames.length < 20) throw new Error('La toma es demasiado corta para analizarla.');
     const sorted = frames.map((f) => f.db).sort((a, b) => a - b);
     const floor = sorted[Math.floor(sorted.length * 0.1)];
@@ -197,7 +211,7 @@
     const sib = new Float64Array(F / 2); let nSib = 0;
     const f0s = [];
     for (const fr of pick) {
-      if (fr.i + F > x.length) continue;
+      await respiro(); if (fr.i + F > x.length) continue;
       for (let i = 0; i < F; i++) { re[i] = x[fr.i + i] * win[i]; im[i] = 0; }
       fft(re, im);
       let lo = 0, hi = 0; const kSib = Math.round(4500 / sr * F);
@@ -211,6 +225,7 @@
       for (let k = 1; k < s.length; k++) { const a = Math.max(1, Math.floor(k / Math.pow(2, 0.5 / frac))), b = Math.min(s.length - 1, Math.ceil(k * Math.pow(2, 0.5 / frac))); let e = 0; for (let j = a; j <= b; j++) e += s[j]; out[k] = 10 * Math.log10(e / (b - a + 1) + 1e-20); }
       return out;
     };
+    await respiro();
     // 3b. «Grabación con móvil» (24/11; desde el 1/12 solo la enciende la persona) — curva frente a la media de 4 voces de estudio, corte de agudos y ruido
     { const cor = analizarMicro(spec, F, sr, x, frames, floor, loud, f0s);
       p.corrector = Object.assign({}, p.corrector, cor.params); extra.corrector = cor.info;
@@ -220,6 +235,7 @@
         for (let k = 1; k < F / 2; k++) spec[k] *= Math.pow(10, cor.curvaEn(k * sr / F) * cor.params.cantidad / 100 / 10);
       }
     }
+    await respiro();
     const S3 = smooth(spec, 3), S12 = smooth(spec, 12), S2 = smooth(spec, 2);
     // recta de tendencia (dB frente a octavas) entre 200 Hz y 8 kHz
     let sx = 0, sy = 0, sxx = 0, sxy = 0, cnt = 0;
@@ -265,17 +281,20 @@
     { let mv = -1e9, mf = 2500; for (let f = 1000; f <= 3500; f *= 1.03) { const v = S2[kOf(f)] - (icp + slope * Math.log2(f)); if (v > mv) { mv = v; mf = f; } }
       p.base.huecoFreq = Math.round(mf / 50) * 50; notas.push(`El hueco que la base le hace a tu voz va en ${UI.fmt.hz(p.base.huecoFreq)}, donde tu voz tiene más energía.`); }
     // 4. tempo de la base
+    await respiro();
     if (motor.base && !p._bpmManual) { const bpm = tempo(motor.base); if (bpm) { p.bpm = bpm; notas.push(`Tempo de la base: ${bpm} BPM (los ecos van a tempo).`); } }
     // 5. volumen de la voz frente a la base: render rápido y medida real (LUFS)
-    if (motor.base) {
+    await respiro(); const base = motor.base;
+    if (base) {
       const durMax = 45;
       const ini = Math.max(0, t.inicio + act[0].i / sr - 0.5), fin = Math.min(motor.duracion(), ini + durMax); // desde que empiezas a cantar
       p.voz.volumen = 0; p.base.volumen = 0; // se parte de cero: el resultado no depende de ajustes anteriores
       const vox = await motor.render({ params: p, modo: 'voz', desde: ini, hasta: fin, sinCoros: true });
       const a = Math.floor(ini * sr), b = Math.floor(fin * sr), nV = b - a;
-      const lv = D.analyzeLoudness([vox[0].subarray(0, nV), vox[1].subarray(0, nV)], sr).integrado;
-      const bl = motor.base.getChannelData(0), br = motor.base.numberOfChannels > 1 ? motor.base.getChannelData(1) : bl;
-      const lb = D.analyzeLoudness([bl.subarray(a, Math.min(b, bl.length)), br.subarray(a, Math.min(b, br.length))], sr).integrado;
+      const lv = await sonoridad([vox[0].subarray(0, nV), vox[1].subarray(0, nV)], sr, respiro);
+      await respiro();
+      const bl = base.getChannelData(0), br = base.numberOfChannels > 1 ? base.getChannelData(1) : bl;
+      const lb = await sonoridad([bl.subarray(a, Math.min(b, bl.length)), br.subarray(a, Math.min(b, br.length))], sr, respiro);
       if (isFinite(lv) && isFinite(lb)) {
         const delante = p._delante !== undefined ? p._delante : -2.5; // gusto de Áleran (24/11): voz metida en la pista
         // diferencia que falta; si la base viene muy fuerte (masterizada), se baja la base en vez de forzar la voz
@@ -290,5 +309,5 @@
     return { params: p, notas, extra };
   }
 
-  window.Analisis = { fft, picos, tempo, compas, autoMezcla };
+  window.Analisis = { fft, picos, tempo, compas, autoMezcla, respirador };
 })();

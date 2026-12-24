@@ -212,7 +212,7 @@ function micSource(ctx, stream) {
       if (this.node) this.node.port.postMessage({ type: 'rider-reset' }); // el rider aprende desde aquí, igual que al exportar
       clearTimeout(this._raf);
       if (this.playing) this._stopSources();
-      const pos = from !== undefined ? from : this.pos;
+      const pos = Math.max(0, from !== undefined ? from : this.pos); // nunca antes del principio: justo al arrancar, la posición aún es un poco negativa
       const when = this.ctx.currentTime + 0.05;
       this._sources(pos, when);
       this._callarMetro(true);
@@ -227,7 +227,8 @@ function micSource(ctx, stream) {
       this._metro();
       this._raf = setTimeout(() => this._tick(), 25);
     }
-    stop() { if (this.playing) this.pos = this.position(); this.playing = false; this._stopSources(); clearTimeout(this._raf); this._callarMetro(true); }
+    stop() { if (this.playing) this.pos = Math.max(0, this.position()); // parar en plena cuenta atrás
+      this.playing = false; this._stopSources(); clearTimeout(this._raf); this._callarMetro(true); }
     seek(t) { t = Math.max(0, t); if (this.playing) this.play(t); else this.pos = t; }
 
     // ── latencia ──

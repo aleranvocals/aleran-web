@@ -272,17 +272,17 @@
     h('div', { class: 'grow' }, h('div', { class: 'av' }, infoLine)),
     h('div', { class: 'bpmbox av', ayuda: bpmIn.dataset.ayuda }, h('span', { class: 'caps' }, 'BPM'), bpmIn),
     ESCUCHA_VISIBLE ? btnMon : null,
-    h('button', { class: 'btn compacto', 'aria-label': 'Audio', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
-    h('button', { class: 'btn primary', ayuda: 'Exportar tu canción terminada (WAV o MP3)', onclick: () => abrirExportar() }, icon('download'), h('span', { class: 'lbltxt' }, 'Exportar')),
+    h('button', { class: 'btn compacto', 'data-corto': 'Audio', 'aria-label': 'Audio', ayuda: 'Micrófono, latencia y calibración', onclick: () => abrirAudio() }, icon('gear'), h('span', { class: 'lbltxt' }, 'Audio')),
+    h('button', { class: 'btn primary', 'data-corto': 'Guardar', ayuda: 'Exportar tu canción terminada (WAV o MP3)', onclick: () => abrirExportar() }, icon('download'), h('span', { class: 'lbltxt' }, 'Exportar')),
     h('img', { class: 'emblem', src: 'assets/aleran_emblem.png', alt: 'Áleran Vocals' }));
   bpmIn.addEventListener('change', () => { const v = D.clamp(parseFloat(bpmIn.value) || 120, 40, 240); bpmIn.value = v; S.params.bpm = v; S.bpmManual = true; push(); });
 
   // barra de pasos / pestañas
   const tabsS = h('div', { class: 'tabs', role: 'tablist' });
-  const btnModo = h('button', { class: 'btn', onclick: () => cambiarModo(S.modo === 'sencillo' ? 'avanzado' : 'sencillo') });
+  const btnModo = h('button', { class: 'btn', 'data-corto': 'Avanzado', onclick: () => cambiarModo(S.modo === 'sencillo' ? 'avanzado' : 'sencillo') });
   const subbar = h('div', { class: 'subbar' }, tabsS, h('div', { class: 'grow' }),
-    h('button', { class: 'btn', id: 'btnNueva', 'aria-label': 'Nueva canción', ayuda: 'Quitar esta canción (base, tomas y ajustes) y empezar otra. Te pregunta antes.', onclick: () => empezarDeCero() }, icon('plus'), h('span', { class: 'lbltxt' }, 'Nueva canción')),
-    histBar, h('button', { class: 'btn', ayuda: 'Manual paso a paso y guía de prueba', onclick: () => abrirManual() }, icon('book'), h('span', { class: 'lbltxt' }, 'Manual')), btnModo);
+    h('button', { class: 'btn', id: 'btnNueva', 'data-corto': 'Nueva', 'aria-label': 'Nueva canción', ayuda: 'Quitar esta canción (base, tomas y ajustes) y empezar otra. Te pregunta antes.', onclick: () => empezarDeCero() }, icon('plus'), h('span', { class: 'lbltxt' }, 'Nueva canción')),
+    histBar, h('button', { class: 'btn', 'data-corto': 'Manual', ayuda: 'Manual paso a paso y guía de prueba', onclick: () => abrirManual() }, icon('book'), h('span', { class: 'lbltxt' }, 'Manual')), btnModo);
 
   // visor de la canción
   const cvWave = h('canvas'), cvTop = h('canvas');
@@ -447,7 +447,7 @@
     const B6 = S.params.eq.bandas[6]; B6.g = Math.round(D.clamp(B6.g + (enciende ? -ai : ai), -18, 18) * 10) / 10;
   }
   function card(o) {
-    const sw = o.on ? Switch({ value: getP(S.params, o.on), label: '', ayuda: 'Encender o apagar este módulo', onChange: (v) => { const rz = o.on === 'realce.on'; if (rz) aireConRealce(v); cambio('p', o.on, v); if (rz) refresh(); } }) : null;
+    const sw = o.on ? Switch({ value: getP(S.params, o.on), nombre: 'Encender ' + o.title, ayuda: 'Encender o apagar este módulo', onChange: (v) => { const rz = o.on === 'realce.on'; if (rz) aireConRealce(v); cambio('p', o.on, v); if (rz) refresh(); } }) : null;
     if (sw) bind('p', o.on, sw);
     const items = o.body ? [...o.body.querySelectorAll('.mas-item')] : [];
     if (items.length) {
@@ -908,7 +908,7 @@
     REG.push({ src: 'p', path: 'master.on', w: { set: (v) => { masterBtn.classList.toggle('primary', !!v); masterBtn.textContent = v ? 'Mastering' : 'Mastering apagado'; } } });
     meters.lufsM = h('b', null, '—'); meters.lufsS = h('b', null, '—'); meters.lufsI = h('div', { class: 'lufsbig' }, '— LUFS'); meters.tp = h('b', null, '—'); meters.lim = h('b', null, '0,0');
     meters.rider = h('div', { class: 'lufsbig' }, '+0,0 dB');
-    const riderSw = Switch({ value: S.params.rider.on, ayuda: 'Encender el vocal rider', onChange: (v) => { S.params.rider.on = v; push(); refresh(); } });
+    const riderSw = Switch({ nombre: 'Encender el vocal rider', value: S.params.rider.on, ayuda: 'Encender el vocal rider', onChange: (v) => { S.params.rider.on = v; push(); refresh(); } });
     sidebar.append(
       h('div', { class: 'caps', style: { textAlign: 'center', color: 'var(--text)', fontSize: '11px' } }, 'Mezcla'),
       h('div', { class: 'mixer' }, fv.strip, fb.strip, fm.strip),
@@ -981,7 +981,7 @@
     if (dur) { const stepS = [1, 2, 5, 10, 15, 30, 60, 120].find((z) => z / dur * w >= 46) || 300; /* que los números no se pisen (también en el móvil) */ for (let t = 0; t < dur; t += stepS) { const x = t / dur * w; g.fillRect(x, 0, 1, 5); g.fillText(tiempo(t).replace(/,\d$/, ''), x + 3, 3); } }
     lane(wavePeaks.base, 20, hh * 0.56, 'rgba(126,63,61,0.55)', 'rgba(227,169,156,0.75)');
     lane(wavePeaks.voz, hh * 0.6, hh - 4, 'rgba(159,21,34,0.6)', 'rgba(255,120,130,0.95)');
-    g.fillStyle = '#a8968f'; g.font = '600 9.5px Inter, sans-serif';
+    g.fillStyle = '#a8968f'; g.font = '600 11px Inter, sans-serif';
     if (wavePeaks.base) g.fillText('BASE', 6, 22);
     if (wavePeaks.voz) g.fillText('VOZ · ' + (S.tomas[S.tomaSel] ? S.tomas[S.tomaSel].nombre : ''), 6, hh * 0.6 + 2);
   }
@@ -1694,29 +1694,33 @@
     if (grabando()) return;
     if (!motor.duracion()) { toast('No hay nada que exportar todavía: carga una base o graba tu voz.', 'warn'); return; }
     const que = Seg({ options: [{ v: 'mezcla', label: 'Mezcla completa' }, { v: 'voz', label: 'Solo mis voces con efectos' }, { v: 'seca', label: 'Mi voz sin efectos' }], value: S.que, ayuda: '«Mi voz sin efectos» es la toma tal cual, en su sitio de la canción: útil para mandársela a Áleran o mezclar en otro programa.' });
-    const forma = Seg({ options: [{ v: 'wav24', label: 'WAV 24 bits' }, { v: 'wav16', label: 'WAV 16 bits' }, { v: 'mp3-320', label: 'MP3 320' }, { v: 'mp3-192', label: 'MP3 192' }], value: S.formato, ayuda: 'WAV = máxima calidad (archivo grande). MP3 = para mandar por WhatsApp o subir rápido.' });
+    // en el sencillo, dos formatos con palabras normales (y el del móvil ya elegido); lo demás, en «Más opciones»
+    const facil = S.modo === 'sencillo', fSimple = lsGet('voxlite.formatoSencillo', 'mp3-320') === 'wav24' ? 'wav24' : 'mp3-320';
+    const forma = Seg({ label: 'Formato', vertical: facil, options: facil ? [{ v: 'mp3-320', label: 'Para el móvil y WhatsApp (MP3)' }, { v: 'wav24', label: 'Máxima calidad, archivo grande (WAV)' }] : [{ v: 'wav24', label: 'WAV 24 bits' }, { v: 'wav16', label: 'WAV 16 bits' }, { v: 'mp3-320', label: 'MP3 320' }, { v: 'mp3-192', label: 'MP3 192' }], value: facil ? fSimple : S.formato, ayuda: 'WAV = máxima calidad (archivo grande). MP3 = para mandar por WhatsApp o subir rápido.' });
     const obj = Select({ options: OBJETIVOS(), value: S.objetivo === null ? 'none' : String(S.objetivo) });
-    const nombre = h('input', { class: 'input', value: (Exportar.limpiarNombre(S.baseNombre || 'Mi canción') || 'Mi canción') + ' - ' + ((presetPorId(S.presetId) || {}).nombre || 'mezcla') });
+    const nombre = h('input', { class: 'input', 'aria-label': 'Nombre del archivo', value: (Exportar.limpiarNombre(S.baseNombre || 'Mi canción') || 'Mi canción') + ' - ' + ((presetPorId(S.presetId) || {}).nombre || 'mezcla') });
     const prog = h('div', { class: 'f' }), progTxt = h('div', { class: 'dim', style: { fontSize: '12px' } }), res = h('div', { class: 'report' });
-    const go = h('button', { class: 'btn primary lg' }, icon('download'), 'Exportar');
+    const go = h('button', { class: 'btn primary lg' }, icon('download'), facil ? 'Descargar' : 'Exportar');
     let enMarcha = false, parar = false;
     const cerrarBtn = h('button', { class: 'btn', onclick: () => { if (!enMarcha) { m.close(); return; } parar = true; cerrarBtn.disabled = true; progTxt.textContent = 'Cancelando…'; RenderVox.cancelar(); } }, 'Cerrar');
     const act = S.tomas[S.tomaSel], otra = S.tomas.includes(S.cons) && act !== S.cons ? h('div', { class: 'callout' }, 'Ahora suena «' + act.nombre + '», y eso es lo que se exporta. ', h('button', { class: 'btn sm', onclick: () => { if (enMarcha) return; elegirToma(S.tomas.indexOf(S.cons)); otra.replaceChildren('Se exporta tu CONSOLIDADO.'); } }, 'Usar el CONSOLIDADO')) : null;
     const body = h('div', { class: 'stack' }, otra,
-      h('div', { class: 'field' }, h('label', null, 'Qué exportar'), que.el),
-      h('div', { class: 'field' }, h('label', null, 'Formato'), forma.el),
-      h('div', { class: 'field' }, h('label', null, 'Volumen final (solo mezcla completa)'), obj.el),
+      facil ? null : h('div', { class: 'field' }, h('label', null, 'Qué exportar'), que.el),
+      h('div', { class: 'field' }, h('label', null, facil ? '¿Para qué la quieres?' : 'Formato'), forma.el),
+      facil ? null : h('div', { class: 'field' }, h('label', null, 'Volumen final (solo mezcla completa)'), obj.el),
       h('div', { class: 'field' }, h('label', null, 'Nombre del archivo'), nombre),
+      facil ? h('details', { class: 'mas', open: S.que !== 'mezcla' }, h('summary', null, 'Más opciones'), h('div', { class: 'stack', style: { marginTop: '10px' } },
+        h('div', { class: 'field' }, h('label', null, 'Qué guardar'), que.el), h('div', { class: 'field' }, h('label', null, 'Volumen final (solo mezcla completa)'), obj.el))) : null,
       h('div', { class: 'progress' }, prog), progTxt, res,
       h('div', { class: 'foot' }, cerrarBtn, go));
-    const m = modal({ title: 'Exportar', sub: 'Se calcula aquí, en tu navegador: no se sube nada a internet.', icon: 'download', body, puedeCerrar: () => !enMarcha });
+    const m = modal({ title: facil ? 'Guarda tu canción' : 'Exportar', sub: facil ? 'Se hace en tu aparato: no se sube nada a internet.' : 'Se calcula aquí, en tu navegador: no se sube nada a internet.', icon: 'download', body, puedeCerrar: () => !enMarcha });
     go.addEventListener('click', async () => {
-      S.que = que.get(); S.formato = forma.get(); S.objetivo = obj.get() === 'none' ? null : +obj.get(); sincObjetivo(); guardarEstado();
+      S.que = que.get(); if (facil) lsSet('voxlite.formatoSencillo', forma.get()); else S.formato = forma.get(); S.objetivo = obj.get() === 'none' ? null : +obj.get(); sincObjetivo(); guardarEstado();
       if (enMarcha) return;
       go.disabled = true; res.innerHTML = ''; enMarcha = true; parar = false; cerrarBtn.textContent = 'Cancelar'; prog.style.width = '0%';
       const was = motor.playing; if (was) motor.stop(); const t0 = performance.now(); let tope = 0;
       try {
-        const out = await exportar({ que: S.que, formato: S.formato, objetivo: S.objetivo, nombre: Exportar.limpiarNombre(nombre.value) || 'EpicStudio', cancelada: () => parar, onProgress: (f, txt) => { tope = Math.max(tope, f); prog.style.width = Math.round(tope * 100) + '%'; if (txt && !parar) progTxt.textContent = txt; } }); // la barra nunca retrocede
+        const out = await exportar({ que: S.que, formato: forma.get(), objetivo: S.objetivo, nombre: Exportar.limpiarNombre(nombre.value) || 'EpicStudio', cancelada: () => parar, onProgress: (f, txt) => { tope = Math.max(tope, f); prog.style.width = Math.round(tope * 100) + '%'; if (txt && !parar) progTxt.textContent = txt; } }); // la barra nunca retrocede
         prog.style.width = '100%'; progTxt.textContent = 'Listo en ' + num((performance.now() - t0) / 1000) + ' s. El archivo se ha descargado.';
         res.innerHTML = out.html; expRes.innerHTML = out.html;
         actualizarPasos(true);
@@ -1749,7 +1753,7 @@
       if (sr > 48000) { o.onProgress(0.8, 'Pasando a 48 kHz para el MP3…'); mc = await motor.remuestrear(chans, sr, 48000); msr = 48000; }
       blob = await Exportar.mp3(mc, msr, +o.formato.split('-')[1], (f) => o.onProgress(0.8 + f * 0.2, 'Creando el MP3…'), o.cancelada); ext = 'mp3';
     }
-    else { blob = Exportar.wav(chans, sr, o.formato === 'wav16' ? 16 : 24); ext = 'wav'; }
+    else { blob = await Exportar.wavPorTrozos(chans, sr, o.formato === 'wav16' ? 16 : 24); ext = 'wav'; }
     if (o.cancelada && o.cancelada()) throw RenderVox.cancelado();
     const sufijo = o.que === 'voz' ? ' (voz)' : o.que === 'seca' ? ' (voz sin efectos)' : '';
     Exportar.descargar(blob, o.nombre + sufijo + '.' + ext);
@@ -1801,7 +1805,7 @@
     const est = lsGet(LS_MAN, {});
     const paso = (id, titulo, txt, mirar) => {
       const cb = h('input', { type: 'checkbox', checked: !!est[id] });
-      const el = h('div', { class: 'paso' + (est[id] ? ' hecho' : '') }, cb, h('div', null, h('b', null, titulo), h('div', { html: txt }), mirar ? h('div', { class: 'callout', style: { marginTop: '8px' }, html: '<b>Qué mirar:</b> ' + mirar }) : null));
+      const el = h('label', { class: 'paso' + (est[id] ? ' hecho' : '') }, cb, h('div', null, h('b', null, titulo), h('div', { html: txt }), mirar ? h('div', { class: 'callout', style: { marginTop: '8px' }, html: '<b>Qué mirar:</b> ' + mirar }) : null));
       cb.addEventListener('change', () => { est[id] = cb.checked; lsSet(LS_MAN, est); el.classList.toggle('hecho', cb.checked); });
       return el;
     };
@@ -1824,7 +1828,7 @@
       paso('m7', 'Retoca a tu gusto.', 'En el modo sencillo hay cinco barras: <b>Mi voz más alta</b>, <b>Brillo</b>, <b>Reverb</b>, <b>Eco</b> y <b>Afinación</b>. Arrástralas a izquierda o derecha; con doble clic vuelven a «Normal». Lo demás (Realce, compresión, anchura, suavizar, armónicos…) está en el <b>modo avanzado</b>.', 'cada «?» explica qué hace cada cosa.'),
       paso('m8', 'Modo avanzado (opcional).', 'Ordenado por etapas, siguiendo el camino de tu voz: <b>1 Voz</b> (tomas y limpieza), <b>2 Color</b> (EQ y tono), <b>3 Dinámica</b> (compresión), <b>4 Espacio</b> (ancho, eco y reverb) y <b>5 Mezcla</b> (voz y base, <b>coros</b>, <b>pista</b> y máster). En cada tarjeta, lo importante va en perillas y lo fino en «Más ajustes». «Ver todo» enseña todas las etapas a la vez. Todos los parámetros de estudio: Afinador, Grabación con móvil (corrector de micro), Realce vocal, Armónicos, Suavizador, EQ de 8 bandas con dinámica, de-esser, dos compresores (FET, óptico, VCA y moderno), saturación, doblador, vocal rider, delay, reverb y limitador. Pasa el ratón por cada control y abajo verás qué hace.', 'la barra «Reducción» de cada compresor: 3–6 dB en las frases fuertes es lo normal en voz.'),
       h('h3', null, '4 · Exporta y comparte'),
-      paso('m9', 'Guarda tu canción.', 'Paso 3: elige el <b>Volumen final</b> («Streaming» es lo normal) y pulsa <b>Descargar mi canción</b>. En la ventana eliges WAV o MP3 y qué guardar: la canción entera, solo tu voz con efectos o tu voz sin tocar.', 'al terminar sale la «Revisión de tu canción», que te dice si algo falla. El MP3 tarda un poco más que el WAV.'),
+      paso('m9', 'Guarda tu canción.', 'Paso 3: elige el <b>Volumen final</b> («Streaming» es lo normal) y pulsa <b>Descargar mi canción</b>. En la ventana eliges si es para el móvil y WhatsApp (MP3) o en máxima calidad (WAV); en «Más opciones», qué guardar: la canción entera, solo tu voz con efectos o tu voz sin tocar.', 'al terminar sale la «Revisión de tu canción», que te dice si algo falla. El MP3 tarda un poco más que el WAV.'),
       paso('m10', 'Guarda o comparte tu sonido.', '<b>Guardar ajustes</b> o <b>Guardar preset</b>: ponle un nombre nuevo o elige uno tuyo para <b>sobrescribirlo</b>. Ahí mismo puedes renombrar y borrar tus presets. Se guardan en este navegador. <b>Copiar enlace</b> crea un enlace con tus ajustes (sin tu voz) para mandárselo a Áleran o a un compañero.'),
       h('h3', null, 'Atajos'),
       h('p', { html: '<b>Espacio</b> reproducir/parar · <b>R</b> grabar · <b>Inicio</b> volver al principio · arrastrar en la regla del visor: bucle · <b>Mayús</b> + arrastrar una perilla: ajuste fino.' }),

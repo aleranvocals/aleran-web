@@ -200,7 +200,7 @@
   // ── interruptor ──
   function Switch(o) {
     let value = !!o.value;
-    const sw = h('div', { class: 'sw', role: 'switch', tabindex: 0, 'aria-label': o.label || '', ayuda: o.ayuda });
+    const sw = h('div', { class: 'sw', role: 'switch', tabindex: 0, 'aria-label': o.label || o.nombre || '', ayuda: o.ayuda });
     const el = o.label ? h('label', { class: 'swrow', ayuda: o.ayuda }, sw, o.label) : sw;
     const set = (v) => { value = !!v; sw.classList.toggle('on', value); sw.setAttribute('aria-checked', value); };
     const toggle = (e) => { if (e) e.preventDefault(); set(!value); if (o.onChange) o.onChange(value); };
@@ -233,6 +233,7 @@
     const t = h('div', { class: 'toast ' + (kind || '') }); t.innerHTML = msg;
     // en el móvil un aviso normal quita al anterior (los importantes se quedan): dos juntos tapaban los controles
     if (window.matchMedia('(max-width: 720px)').matches) box.querySelectorAll('.toast:not(.err):not(.warn)').forEach((x) => x.remove());
+    t.addEventListener('click', (e) => { if (!e.target.closest('a,button')) t.remove(); }); // tocarlo lo quita
     box.appendChild(t);
     setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 320); }, ms || (kind === 'err' ? 7000 : 4200));
   }
