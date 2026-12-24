@@ -59,7 +59,7 @@
     banner.setAttribute("role", "dialog");
     banner.setAttribute("aria-label", "Cookies");
     banner.innerHTML =
-      '<p>Uso cookies de analítica (Google Analytics) para saber qué páginas se visitan. Solo se activan si las aceptas. <a href="/cookies.html">Más información</a></p>' +
+      '<p>Uso cookies de analítica (Google Analytics) para saber qué páginas se visitan. Solo se activan si las aceptas. <a href="/cookies.html">Política de cookies</a></p>' +
       '<div class="aviso-cookies-botones"><button type="button" data-e="denied">Rechazar</button><button type="button" data-e="granted">Aceptar</button></div>';
     banner.addEventListener("click", function (ev) {
       var b = ev.target.closest("button[data-e]");

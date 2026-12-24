@@ -709,7 +709,7 @@
   .prod-card:hover { background: var(--bg-panel-2); }
   .prod-card:hover::before { transform: scaleX(1); }
   .prod-card .num { font-family: var(--font-mono); font-size: 11px; color: var(--crimson-text); letter-spacing: 0.1em; }
-  .prod-card h4 { font-family: var(--font-display); font-size: 21px; margin: 12px 0 8px; color: var(--bone); font-weight: 500; }
+  .prod-card h3.prod-titulo { font-family: var(--font-display); font-size: 21px; margin: 12px 0 8px; color: var(--bone); font-weight: 500; }
   .prod-card p { color: var(--bone-dim); font-size: 14px; }
 
   .lion-banner {
@@ -1459,12 +1459,12 @@
     .prod-services .prod-card .mobile-content {
       display: inline !important;
     }
-    .prod-services .prod-card h4 {
+    .prod-services .prod-card h3.prod-titulo {
       display: inline !important;
       font-size: 0.9rem !important;
       margin: 0 !important;
     }
-    .prod-services .prod-card h4::after {
+    .prod-services .prod-card h3.prod-titulo::after {
       content: ": " !important;
     }
     .prod-services .prod-card p {
@@ -1482,7 +1482,7 @@
 <header class="nav">
   <div class="container">
     <a href="#top" class="brand">
-      <img src="logo.webp" alt="Áleran Logo" width="300" height="203">
+      <img src="logo-nav.webp" alt="Áleran Logo" width="240" height="162">
     </a>
     <nav class="links" id="navLinks">
       <a href="#lanzamiento">Nuevo Single</a>
@@ -1964,42 +1964,42 @@
       <div class="prod-card" data-reveal>
         <span class="num">01</span>
         <div class="mobile-content">
-          <h4>Grabación</h4>
+          <h3 class="prod-titulo">Grabación</h3>
           <p>Captura de voces e instrumentos con microfonía y tratamiento de alto nivel.</p>
         </div>
       </div>
       <div class="prod-card" data-reveal style="--reveal-delay:.05s">
         <span class="num">02</span>
         <div class="mobile-content">
-          <h4>Edición</h4>
+          <h3 class="prod-titulo">Edición</h3>
           <p>Afinación, corrección rítmica y limpieza detallada de pistas.</p>
         </div>
       </div>
       <div class="prod-card" data-reveal style="--reveal-delay:.1s">
         <span class="num">03</span>
         <div class="mobile-content">
-          <h4>Mezcla</h4>
+          <h3 class="prod-titulo">Mezcla</h3>
           <p>Balance, espacio y dimensión para que cada instrumento resalte.</p>
         </div>
       </div>
       <div class="prod-card" data-reveal style="--reveal-delay:.15s">
         <span class="num">04</span>
         <div class="mobile-content">
-          <h4>Mastering</h4>
+          <h3 class="prod-titulo">Mastering</h3>
           <p>Volumen competitivo y respuesta tonal óptima para plataformas digitales.</p>
         </div>
       </div>
       <div class="prod-card" data-reveal style="--reveal-delay:.2s">
         <span class="num">05</span>
         <div class="mobile-content">
-          <h4>Desarrollo artístico</h4>
+          <h3 class="prod-titulo">Desarrollo artístico</h3>
           <p>Dirección creativa e identidad sonora propia para tu proyecto.</p>
         </div>
       </div>
       <div class="prod-card" data-reveal style="--reveal-delay:.25s">
         <span class="num">06</span>
         <div class="mobile-content">
-          <h4>Estrategia</h4>
+          <h3 class="prod-titulo">Estrategia</h3>
           <p>Asesoramiento para la distribución y presentación del lanzamiento.</p>
         </div>
       </div>
@@ -2200,7 +2200,7 @@
     window.addEventListener('scroll', () => {
       if (!ticking) { requestAnimationFrame(update); ticking = true; }
     }, { passive: true });
-    update();
+    requestAnimationFrame(update);
   }, 'initScrollProgress');
 
   // Resalta en el menú el enlace de la sección visible en cada momento
